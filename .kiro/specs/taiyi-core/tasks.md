@@ -54,7 +54,9 @@
   - [ ] 4.2 实现 `scripted(script)`：按照 `seat:purpose` 依次返回预设的响应；预设响应用完后还有调用就抛错；记录每次收到的请求，供测试检查
     - _Requirements: 11.3_
   - [ ] 4.3 实现 `openaiCompatible(opts)`：基于 `fetch` 调用 Chat Completions，支持 tools 和 tool_choice，透传 signal，遇到 429 和 5xx 时用指数退避重试，最多 2 次
-    - 单元测试里用一个本地 mock 的 fetch，覆盖正常响应、工具调用、重试和中止
+    - 支持 `extraBody` 合并进请求体；assistant 消息上的私有字段（thought signature、`reasoning_content`）收进 `providerFields`，下一轮请求时原样回传
+    - 工具参数的 schema 只用最小子集，去掉 `$schema`、`$ref`、`additionalProperties`
+    - 单元测试里用一个本地 mock 的 fetch，覆盖正常响应、工具调用、私有字段的往返、重试和中止
     - _Requirements: 11.2_
 
 - [ ] 5. 实现 `@taiyi/gates`（验证之手）
@@ -120,7 +122,7 @@
     - _Requirements: 12.5, 12.6_
 
 - [ ] 10. 收尾
-  - [ ] 10.1 用真实模型配置跑一次冒烟测试，把发现的问题记录下来（不放进 CI）
+  - [ ] 10.1 用真实模型配置跑一次冒烟测试：DeepSeek 和 Gemini 各当一次阴、各当一次阳，重点检查多轮工具调用和结构化输出是否正常，把发现的问题记录下来（不放进 CI）
   - [ ] 10.2 编写 README：一句话定位、S 线和两道门的示意图、快速开始（包括离线演示：`provider: scripted`）、已知限制（没有容器隔离）、Kiro 使用说明（spec、steering）
     - README 里不能包含 `reference/` 下的任何原文
     - _Requirements: 黑客松约束_

@@ -416,7 +416,9 @@ interface ChatModel {
 }
 ```
 
-- `openaiCompatible({ baseUrl, model, apiKey })`：用 `fetch` 调用 `POST {baseUrl}/chat/completions`，支持 `tools` 和 `tool_choice`。HTTP 429 和 5xx 用指数退避重试，最多 2 次。
+- `openaiCompatible({ baseUrl, model, apiKey, extraBody? })`：用 `fetch` 调用 `POST {baseUrl}/chat/completions`，支持 `tools` 和 `tool_choice`。HTTP 429 和 5xx 用指数退避重试，最多 2 次。`extraBody` 原样合并进请求体，用来传各家的私有参数，比如 `reasoning_effort`、`thinking`。
+- **私有字段要原样回传。** 带思考的模型在多轮工具调用时，会在 assistant 消息上附带私有字段，例如 Gemini 3 及以上的 thought signature、DeepSeek 思考模式的 `reasoning_content`。下一轮请求必须把它们原样带回去，否则可能报错，或者推理质量下降。所以 `ChatMessage` 上保留一个 `providerFields: Record<string, unknown>`。适配器读取响应时把没识别的字段放进去，发送请求时再原样展开。这些字段只在同一个座位实例内部流转，绝不跨越 S 线。
+- **工具参数的 JSON Schema 只用最小子集。** 各家兼容层对 JSON Schema 的支持程度不一样，Gemini 只支持一个子集。生成工具参数时去掉 `$schema`、`$ref`、`additionalProperties` 这类关键字。检查项 `json_schema` 里的 `schema` 是任意对象，在 `respond` 工具的参数里**改成 JSON 字符串**（`schemaJson: string`），由 zod 解析时再还原，避免让模型去生成任意嵌套的 schema 对象。
 - `scripted(script)`：`script` 的格式是 `Record<"seat:purpose", Response[]>`，每次调用依次取出下一条响应。取完了还继续调用就抛错，这样测试里能暴露出多余的调用。`scripted` 记录每次收到的请求，测试可以据此检查阴的输入里有没有不该出现的内容。
 
 ## 10. 配置
@@ -426,10 +428,12 @@ interface ChatModel {
 ```json
 {
   "seats": {
-    "yin":  { "provider": "openai-compatible", "baseUrl": "https://api.example.com/v1",
-              "model": "model-a", "apiKeyEnv": "TAIYI_YIN_KEY", "temperature": 0.2 },
-    "yang": { "provider": "openai-compatible", "baseUrl": "https://api.example.com/v1",
-              "model": "model-b", "apiKeyEnv": "TAIYI_YANG_KEY", "temperature": 0.2 }
+    "yin":  { "provider": "openai-compatible", "baseUrl": "https://api.deepseek.com",
+              "model": "deepseek-v4-pro", "apiKeyEnv": "DEEPSEEK_API_KEY" },
+    "yang": { "provider": "openai-compatible",
+              "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+              "model": "gemini-4-hydrogen", "apiKeyEnv": "GEMINI_API_KEY",
+              "extraBody": { "reasoning_effort": "low" } }
   },
   "mode": { "id": "dispatch-execute",
             "budgets": { "maxDissentRounds": 1, "maxRedispatch": 2, "maxTasks": 3,
@@ -442,6 +446,8 @@ interface ChatModel {
 
 - 配置用 zod 的 strict 模式解析。出现名为 `apiKey`、`key`、`token` 这类的字段时直接报错（需求 3.5）。
 - `provider: "scripted"` 加上 `script: "<path>"` 可以让某个座位使用脚本模型，用于离线演示。
+- 上面的样例让阴用 DeepSeek、阳用 Gemini，只是为了说明可以混用不同的服务商，并不代表强弱分配。两个座位换过来，或者都用同一家，都是合法的配置。模型名以各家文档为准，写在配置里，不写进代码。
+- 已核对过的接入点（2026 年 10 月）：DeepSeek 是 `https://api.deepseek.com`，模型有 `deepseek-v4-pro`、`deepseek-flash`；Gemini 是 `https://generativelanguage.googleapis.com/v1beta/openai`。两家都支持 `tools` 和 `tool_choice`。
 
 ## 11. 服务接口（`@taiyi/server`）
 
