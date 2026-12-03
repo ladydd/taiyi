@@ -4,12 +4,34 @@ inclusion: always
 
 # Product: Taiyi (太乙)
 
-Taiyi is a project built for the Kiroween 2026 hackathon.
+## 一句话
+Taiyi 是一个以**协议为本体**的 agent 底座：阴、阳两个座位隔着一条 **S 线**（消息协议）协作，每条跨线消息都必须经过对岸的一道门。它交付的是**可信**：做没做成，有据可查。
 
-## Hackathon constraints
-- The repository (https://github.com/ladydd/taiyi) must stay public and keep its OSI-approved license (MIT).
-- The `.kiro` directory must be committed. Never add `.kiro` to `.gitignore`.
-- Record how Kiro was used (specs, steering, hooks, MCP) so it can go into the submission write-up.
+> Agents that don't grade their own homework. 干活的永远不是签字验收的。
 
-## Product goal
-_TBD. Fill in once the idea is decided: who it's for, what problem it solves, and the core features for the demo._
+## 核心抽象（不可动摇）
+1. **S 线是灵魂。** 跨越阴阳的只有协议消息，别无其他。S 线同时是 context 防火墙。
+2. **两个小圈 = S 线两侧的两道门，按消息种类而不是角色区分：**
+   - 进来的是**请求**（任务、方案）→ 过 `assess`（嘴）：接不接、怎么做。只谈 how，不碰 what。
+   - 进来的是**声称**（"做完了"）→ 过 `verify`（手）：是真的吗。**确定性，零 LLM，只验证不生产。**
+3. **阴、阳是两个座位，各有一套配置**（模型、prompt、工具集）。不规定强弱，完全由用户配置。座位上的 agent 每次现场组装、用完即丢，无状态。
+4. **组合方式（模式）可替换。** 第一版只做"阴派活、阳执行"。以后可加"两边都执行再对比"、"两边都出方案再对比"。权力规则属于模式，不属于核心。
+5. **道场是无智能的运行时**：传消息、执行模式规则、一切事件 append-only 落盘。系统的真身是事件流，状态是它的投影。
+
+## 判断"做成了没有"
+- 完成标准在派活时以**检查项**写定（从固定菜单里选），验收时只核对、不重议。
+- 证据来自道场记录的现实，不来自阳的汇报；`verify` 重新观察现实。
+- 考卷不能由考生出：检查项与 fixture 存在于任务消息里，阳改不了；重派任务时标准不变。
+- 最终回答里每条结论的状态（✅ 已验证 / ❌ 未通过 / ⚪ 未验证）由验证结果推导，阴不能自己打勾。
+
+## 第一版范围
+- 做：S 线协议、道场（事件日志、规则、投影、重放）、两个座位、两道门、"派活-执行"模式、战况板、HTTP + SSE 接口、确定性脚本模型（离线演示与测试）、一个 OpenAI 兼容的模型适配器。
+- 不做：递归派活、判势与消长（第一版用固定预算）、跨任务记忆、多 provider 目录、会话树。
+- 前端可视化另起 spec（`taiyi-viz`），只读道场事件流。
+- 演示场景待用户指定；核心做成与场景无关，检查菜单与阳位工具集可扩展。
+
+## 黑客松约束（Kiroween 2026）
+- 仓库 https://github.com/ladydd/taiyi 保持公开，保留 MIT 许可证。
+- `.kiro/` 必须提交，永不写进 `.gitignore`。
+- `reference/` 是私有参考资料（含宪法原文），永不提交。
+- 记录 Kiro 的使用方式（spec、steering、hooks），用于提交说明。

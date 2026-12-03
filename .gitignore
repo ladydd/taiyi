@@ -1,5 +1,14 @@
 # NOTE: .kiro/ must be committed for the hackathon. Do not ignore it.
 
+# Local reference material (private, never commit)
+reference/
+
+# Runtime data: event logs, sandboxes, verify copies
+.taiyi/
+
+# Local config (may name models/endpoints you don't want public)
+taiyi.config.json
+
 # Secrets
 .env
 .env.*
