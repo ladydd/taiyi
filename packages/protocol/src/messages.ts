@@ -1,0 +1,110 @@
+import { z } from 'zod';
+import { Criterion, Fixture, Tripwire } from './checks';
+import { Id, RelPath, SeqPointer } from './primitives';
+
+/*
+ * The S-line. Only these messages cross between yin and yang.
+ */
+
+/** What yin writes when it sets a task. The dojo adds taskId, attempt, budget and lesson. */
+export const TaskBody = z
+  .object({
+    goal: z.string().min(1).max(4000),
+    constraints: z.array(z.string().min(1).max(2000)).max(30).default([]),
+    criteria: z.array(Criterion).min(1).max(20),
+    fixtures: z.array(Fixture).max(20).default([]),
+    advisories: z.array(z.string().min(1).max(2000)).max(20).default([]),
+    tripwires: z.array(Tripwire).max(10).default([]),
+  })
+  .superRefine((body, ctx) => {
+    const seen = new Set<string>();
+    body.criteria.forEach((c, i) => {
+      if (seen.has(c.id)) {
+        ctx.addIssue({ code: 'custom', path: ['criteria', i, 'id'], message: `duplicate criterion id "${c.id}"` });
+      }
+      seen.add(c.id);
+    });
+    const tw = new Set<string>();
+    body.tripwires.forEach((t, i) => {
+      if (tw.has(t.id)) {
+        ctx.addIssue({ code: 'custom', path: ['tripwires', i, 'id'], message: `duplicate tripwire id "${t.id}"` });
+      }
+      tw.add(t.id);
+    });
+    const fx = new Set<string>();
+    body.fixtures.forEach((f, i) => {
+      if (fx.has(f.path)) {
+        ctx.addIssue({ code: 'custom', path: ['fixtures', i, 'path'], message: `duplicate fixture path "${f.path}"` });
+      }
+      fx.add(f.path);
+    });
+  });
+export type TaskBody = z.infer<typeof TaskBody>;
+
+export const TaskBudget = z.object({
+  maxToolSteps: z.number().int().positive(),
+  timeoutMs: z.number().int().positive(),
+});
+export type TaskBudget = z.infer<typeof TaskBudget>;
+
+export const TaskDispatch = z.object({
+  taskId: Id,
+  attempt: z.number().int().positive(),
+  goal: z.string().min(1),
+  constraints: z.array(z.string()),
+  criteria: z.array(Criterion).min(1),
+  fixtures: z.array(Fixture),
+  advisories: z.array(z.string()),
+  tripwires: z.array(Tripwire),
+  budget: TaskBudget,
+  lesson: z.string().nullable(),
+});
+export type TaskDispatch = z.infer<typeof TaskDispatch>;
+
+/** Field notes: every field must be present, any field may be null. "Nothing to report" is a valid note. */
+export const FieldNotes = z.object({
+  observation: z.string().max(4000).nullable(),
+  inference: z.string().max(4000).nullable(),
+  suggestion: z.string().max(4000).nullable(),
+});
+export type FieldNotes = z.infer<typeof FieldNotes>;
+
+export const TaskDelivery = z.object({
+  taskId: Id,
+  attempt: z.number().int().positive(),
+  summary: z.string().max(8000),
+  artifacts: z.array(RelPath).max(100),
+  evidence: z.array(SeqPointer).max(200),
+  notes: FieldNotes,
+});
+export type TaskDelivery = z.infer<typeof TaskDelivery>;
+
+export const TripwireReport = z.object({
+  taskId: Id,
+  attempt: z.number().int().positive(),
+  tripwireId: Id,
+  observation: z.string().min(1).max(4000),
+});
+export type TripwireReport = z.infer<typeof TripwireReport>;
+
+export const Dissent = z.object({
+  taskId: Id,
+  attempt: z.number().int().positive(),
+  round: z.number().int().positive(),
+  kind: z.enum(['dissent', 'clarify']),
+  reason: z.string().min(1).max(4000),
+});
+export type Dissent = z.infer<typeof Dissent>;
+
+export const Ruling = z.object({
+  taskId: Id,
+  attempt: z.number().int().positive(),
+  round: z.number().int().positive(),
+  text: z.string().min(1).max(4000),
+});
+export type Ruling = z.infer<typeof Ruling>;
+
+export const Abort = z.object({
+  reason: z.string().min(1).max(2000),
+});
+export type Abort = z.infer<typeof Abort>;

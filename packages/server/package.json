@@ -1,0 +1,19 @@
+{
+  "name": "@taiyi/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@taiyi/dojo": "workspace:*",
+    "@taiyi/modes": "workspace:*",
+    "@taiyi/protocol": "workspace:*",
+    "@taiyi/seats": "workspace:*",
+    "hono": "^4.13.23",
+    "zod": "^4.6.7"
+  }
+}

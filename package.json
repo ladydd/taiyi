@@ -1,0 +1,21 @@
+{
+  "name": "taiyi",
+  "private": true,
+  "type": "module",
+  "description": "Taiyi (太一): a protocol-first yin-yang agent runtime. Agents that don't grade their own homework.",
+  "license": "MIT",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "taiyi": "tsx packages/server/src/cli.ts",
+    "demo": "tsx packages/server/src/cli.ts demo",
+    "serve": "tsx packages/server/src/cli.ts serve"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "fast-check": "^4.11.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

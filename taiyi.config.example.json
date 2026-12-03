@@ -1,0 +1,24 @@
+{
+  "seats": {
+    "yin": {
+      "provider": "openai-compatible",
+      "baseUrl": "https://api.deepseek.com",
+      "model": "deepseek-v4-pro",
+      "apiKeyEnv": "DEEPSEEK_API_KEY"
+    },
+    "yang": {
+      "provider": "openai-compatible",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "model": "gemini-4-hydrogen",
+      "apiKeyEnv": "GEMINI_API_KEY",
+      "extraBody": { "reasoning_effort": "low" }
+    }
+  },
+  "mode": {
+    "id": "dispatch-execute",
+    "budgets": { "maxDissentRounds": 1, "maxRedispatch": 2, "maxTasks": 3, "maxToolSteps": 20, "seatTimeoutMs": 120000 }
+  },
+  "yang": { "commands": ["node"], "toolOutputMaxChars": 4000, "commandTimeoutMs": 60000 },
+  "server": { "host": "127.0.0.1", "port": 7788, "corsOrigins": ["http://localhost:5173", "http://127.0.0.1:5173"] },
+  "dataDir": ".taiyi"
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@taiyi/gates",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@taiyi/protocol": "workspace:*",
+    "ajv": "^8.20.0",
+    "tsx": "^4.23.15"
+  }
+}

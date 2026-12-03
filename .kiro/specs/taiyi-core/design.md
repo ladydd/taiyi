@@ -55,7 +55,11 @@ protocol ◀── dojo ◀──┐
 | `@taiyi/modes` | `Mode` 接口、`dispatchExecute` 模式、`Runner`、结论状态推导 | protocol, dojo, gates, seats |
 | `@taiyi/server` | Hono HTTP + SSE、CLI（`run` / `replay`）、配置加载与校验 | protocol, dojo, modes, seats |
 
-外部依赖控制在最少：`zod`、`zod-to-json-schema`（给 seats 用）、`ajv`（gates 里的 `json_schema` 检查用）、`hono`、`@hono/node-server`、`tsx`（gates 用来运行 `function_cases` 的 harness）、`vitest`、`fast-check`、`ulid`。
+外部依赖控制在最少：`zod`（工具参数的 JSON Schema 用 zod 4 自带的 `z.toJSONSchema` 生成）、`ajv`（gates 里的 `json_schema` 检查用）、`hono`、`@hono/node-server`、`tsx`（gates 用来运行 `function_cases` 的 harness）、`vitest`、`fast-check`。runId 由 dojo 的 `newRunId()` 生成，格式是 base36 毫秒时间戳加随机后缀，可以按时间排序，不需要额外依赖 ulid。
+
+实现时和本文的两处差别：
+- 结构化输出用 `tool_choice: "required"`，不指定工具名，因为各家兼容层对"指定函数名"的支持不一致。模型如果不调用工具、直接输出文本，就从文本里提取 JSON 作为兜底。
+- 不能使用 `redispatch` 时，阴的可选决策里不会出现它；同时 `finalizeDecision` 会校验 `taskId` 必须在可重派的任务列表里。
 
 ## 3. 数据模型（`@taiyi/protocol`）
 

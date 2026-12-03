@@ -1,0 +1,19 @@
+{
+  "name": "@taiyi/modes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@taiyi/protocol": "workspace:*",
+    "@taiyi/dojo": "workspace:*",
+    "@taiyi/gates": "workspace:*",
+    "@taiyi/seats": "workspace:*"
+  },
+  "devDependencies": {
+    "@taiyi/llm": "workspace:*"
+  }
+}

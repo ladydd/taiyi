@@ -1,0 +1,213 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import fc from 'fast-check';
+import { z } from 'zod';
+import { scripted } from '@taiyi/llm';
+import {
+  SandboxError,
+  StructuredOutputError,
+  finalizeDecision,
+  renderBoardForYin,
+  resolveInSandbox,
+  respondStructured,
+  runYangTool,
+  type BoardView,
+  type ToolRecorder,
+  type YangToolContext,
+} from '../src/index';
+
+const dirs: string[] = [];
+function tempRoot(): string {
+  const d = mkdtempSync(join(tmpdir(), 'taiyi-seats-'));
+  dirs.push(d);
+  return d;
+}
+afterEach(() => {
+  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+});
+
+describe('resolveInSandbox (P3)', () => {
+  it('any path either resolves inside the root or is rejected', () => {
+    const root = tempRoot();
+    const ws = join(root, 'ws');
+    mkdirSync(join(ws, 'sub'), { recursive: true });
+    const segment = fc.oneof(fc.constantFrom('..', '.', 'sub', 'a.ts', 'x', '', 'C:', '\\', '/'), fc.string({ maxLength: 4 }));
+    fc.assert(
+      fc.property(fc.array(segment, { minLength: 1, maxLength: 6 }), fc.constantFrom('/', '\\'), (segs, sep) => {
+        const p = segs.join(sep);
+        let resolved: string | undefined;
+        try {
+          resolved = resolveInSandbox(ws, p);
+        } catch (e) {
+          expect(e).toBeInstanceOf(SandboxError);
+          return;
+        }
+        const real = resolveInSandbox(ws, '.');
+        const a = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+        const b = process.platform === 'win32' ? real.toLowerCase() : real;
+        expect(a === b || a.startsWith(b + (process.platform === 'win32' ? '\\' : '/'))).toBe(true);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it('rejects the classic escapes', () => {
+    const ws = tempRoot();
+    for (const p of ['../x', 'a/../../x', '/etc/passwd', 'C:\\Windows', '\\\\server\\share', 'D:x', 'a\0b', '']) {
+      expect(() => resolveInSandbox(ws, p), p).toThrow(SandboxError);
+    }
+  });
+
+  it('rejects a symlink that points outside', () => {
+    const root = tempRoot();
+    const ws = join(root, 'ws');
+    const outside = join(root, 'outside');
+    mkdirSync(ws);
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'secret.txt'), 'nope');
+    try {
+      symlinkSync(outside, join(ws, 'link'), 'junction');
+    } catch {
+      return; // symlinks not permitted on this machine; the property test still covers '..'
+    }
+    expect(() => resolveInSandbox(ws, 'link/secret.txt')).toThrow(SandboxError);
+  });
+});
+
+function toolCtx(root: string, over: Partial<YangToolContext> = {}): YangToolContext & { log: { tool: string; ok: boolean; output: string }[] } {
+  const log: { tool: string; ok: boolean; output: string }[] = [];
+  let seq = 100;
+  const recorder: ToolRecorder = {
+    call: () => {},
+    result: (_id, tool, ok, output) => {
+      log.push({ tool, ok, output });
+      return ++seq;
+    },
+  };
+  return {
+    root,
+    tmpDir: join(root, '..', 'tmp'),
+    commands: ['node'],
+    runProcess: async () => ({ exitCode: 0, stdout: 'ran', stderr: '', timedOut: false, aborted: false }),
+    maxChars: 50,
+    commandTimeoutMs: 1000,
+    taskId: 'T1',
+    attempt: 1,
+    tripwires: [{ id: 'w1', when: 'a dependency is needed' }],
+    recorder,
+    log,
+    ...over,
+  };
+}
+
+describe('yang tools', () => {
+  it('write then read, with evidence pointer and truncation', async () => {
+    const ws = tempRoot();
+    const ctx = toolCtx(ws);
+    const w = await runYangTool('write_file', JSON.stringify({ path: 'src/a.ts', content: 'x'.repeat(120) }), 'c1', ctx);
+    expect(w).toMatchObject({ kind: 'continue' });
+    expect(readFileSync(join(ws, 'src/a.ts'), 'utf8')).toHaveLength(120);
+    const r = await runYangTool('read_file', JSON.stringify({ path: 'src/a.ts' }), 'c2', ctx);
+    expect(r.kind === 'continue' && r.content).toMatch(/truncated \(70 more chars\)\. Full output: \[evidence #102\]/);
+    expect(ctx.log[1]!.output).toHaveLength(120); // the full content is what gets recorded
+  });
+
+  it('answers errors in a way a model can act on', async () => {
+    const ws = tempRoot();
+    writeFileSync(join(ws, 'hello.txt'), 'hi');
+    const ctx = toolCtx(ws);
+    const missing = await runYangTool('read_file', JSON.stringify({ path: 'nope.txt' }), 'c1', ctx);
+    expect(missing.kind === 'continue' && missing.content).toMatch(/does not exist[\s\S]*hello\.txt/);
+    const escape = await runYangTool('read_file', JSON.stringify({ path: '../x' }), 'c2', ctx);
+    expect(escape.kind === 'continue' && escape.content).toMatch(/Invalid arguments|outside the workspace/);
+    const badCmd = await runYangTool('run_command', JSON.stringify({ command: 'powershell', args: [] }), 'c3', ctx);
+    expect(badCmd.kind === 'continue' && badCmd.content).toMatch(/not allowed\. Allowed commands: node/);
+    const unknown = await runYangTool('rm_rf', '{}', 'c4', ctx);
+    expect(unknown.kind === 'continue' && unknown.content).toMatch(/Unknown tool/);
+  });
+
+  it('deliver fills missing notes with null; tripwire must be a known id', async () => {
+    const ws = tempRoot();
+    const ctx = toolCtx(ws);
+    const d = await runYangTool('deliver', JSON.stringify({ summary: 'done', notes: { observation: 'saw x' } }), 'c1', ctx);
+    expect(d).toMatchObject({ kind: 'deliver', delivery: { notes: { observation: 'saw x', inference: null, suggestion: null } } });
+    const badTw = await runYangTool('report_tripwire', JSON.stringify({ tripwireId: 'nope', observation: 'x' }), 'c2', ctx);
+    expect(badTw.kind).toBe('continue');
+    const tw = await runYangTool('report_tripwire', JSON.stringify({ tripwireId: 'w1', observation: 'need lodash' }), 'c3', ctx);
+    expect(tw).toMatchObject({ kind: 'tripwire', report: { tripwireId: 'w1' } });
+  });
+});
+
+describe('respondStructured', () => {
+  const Wire = z.object({ n: z.number() });
+
+  it('retries with the validation error fed back, then succeeds', async () => {
+    const m = scripted({
+      t: [{ toolCalls: [{ name: 'respond', arguments: { n: 'one' } }] }, { toolCalls: [{ name: 'respond', arguments: { n: 1 } }] }],
+    });
+    const r = await respondStructured({ model: m, tag: 't', system: 's', user: 'u', wire: Wire, finalize: (w) => w.n });
+    expect(r).toMatchObject({ value: 1, attempts: 2 });
+    const second = m.requests[1]!.messages;
+    const feedback = second[second.length - 1]!;
+    expect(feedback.role).toBe('tool');
+    expect((feedback as { content: string }).content).toMatch(/invalid: n:/);
+  });
+
+  it('accepts JSON in plain text when the model ignores the tool', async () => {
+    const m = scripted({ t: [{ content: 'Sure:\n```json\n{"n": 7}\n```' }] });
+    const r = await respondStructured({ model: m, tag: 't', system: 's', user: 'u', wire: Wire, finalize: (w) => w.n });
+    expect(r.value).toBe(7);
+  });
+
+  it('gives up after 3 attempts with a StructuredOutputError', async () => {
+    const bad = { toolCalls: [{ name: 'respond', arguments: { n: 'x' } }] };
+    const m = scripted({ t: [bad, bad, bad] });
+    await expect(respondStructured({ model: m, tag: 't', system: 's', user: 'u', wire: Wire, finalize: (w) => w })).rejects.toBeInstanceOf(StructuredOutputError);
+  });
+});
+
+describe('finalizeDecision', () => {
+  it('refuses actions that the budget no longer allows', () => {
+    expect(() => finalizeDecision({ action: 'redispatch', taskId: 'T1', lesson: 'x' }, ['finish', 'abandon'])).toThrow(/not allowed now/);
+    expect(finalizeDecision({ action: 'finish' }, ['finish'])).toEqual({ action: 'finish' });
+  });
+});
+
+describe('renderBoardForYin', () => {
+  it('labels claims as unverified and grades field notes', () => {
+    const board: BoardView = {
+      prompt: 'p',
+      tasks: [
+        {
+          taskId: 'T1',
+          goal: 'g',
+          criteria: [{ id: 'c1', description: 'exists', check: { kind: 'file_exists', path: 'a.ts' } }],
+          attempts: [
+            {
+              attempt: 1,
+              lesson: null,
+              outcome: 'delivered',
+              dissents: [],
+              claim: 'all good',
+              observation: 'saw x',
+              inference: 'maybe y',
+              suggestion: 'do z',
+              evidence: [7],
+              verify: { taskId: 'T1', attempt: 1, passed: false, durationMs: 1, results: [{ criterionId: 'c1', status: 'fail', message: 'missing', expected: 'file', actual: 'none' }] },
+              verifySeq: 9,
+            },
+          ],
+        },
+      ],
+    };
+    const text = renderBoardForYin(board);
+    expect(text).toContain("yang's claim (UNVERIFIED): all good");
+    expect(text).toContain('observation (fact reported by yang): saw x');
+    expect(text).toContain("inference (yang's guess, treat with doubt): maybe y");
+    expect(text).toContain('suggestion (advice only, you decide): do z');
+    expect(text).toContain('❌ c1 fail: missing');
+    expect(text).toContain('[evidence #9]');
+  });
+});
