@@ -16,6 +16,17 @@ export interface SpawnRequest {
   tmpDir: string;
   stdin?: string;
   signal?: AbortSignal;
+  /**
+   * For `node`: run under Node's permission model. File reads/writes are limited to these
+   * directories; spawning further processes, workers, addons and WASI are denied.
+   */
+  confine?: { read: string[]; write: string[] };
+}
+
+export { unsafeNodeArgs } from '@taiyi/protocol';
+
+export function confinedNodeArgs(confine: { read: string[]; write: string[] }): string[] {
+  return ['--permission', ...confine.read.map((d) => `--allow-fs-read=${d}`), ...confine.write.map((d) => `--allow-fs-write=${d}`)];
 }
 
 export interface SpawnResult {
@@ -65,9 +76,10 @@ export const nodeSpawner: Spawner = (req) =>
       resolve(r);
     };
 
+    const args = req.cmd === 'node' && req.confine ? [...confinedNodeArgs(req.confine), ...req.args] : req.args;
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(resolveCommand(req.cmd), req.args, {
+      child = spawn(resolveCommand(req.cmd), args, {
         cwd: req.cwd,
         shell: false,
         env: minimalEnv(req.tmpDir),

@@ -10,6 +10,8 @@ reference/
 taiyi.config.json
 
 # Secrets
+gemini.txt
+*.key.txt
 .env
 .env.*
 !.env.example

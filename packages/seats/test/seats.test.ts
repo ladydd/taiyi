@@ -103,6 +103,20 @@ function toolCtx(root: string, over: Partial<YangToolContext> = {}): YangToolCon
 }
 
 describe('yang tools', () => {
+  it('run_command asks for node to be confined to the workspace and tmp', async () => {
+    const ws = tempRoot();
+    let seen: unknown;
+    const ctx = toolCtx(ws, {
+      runProcess: async (req) => {
+        seen = req.confine;
+        return { exitCode: 0, stdout: '', stderr: '', timedOut: false, aborted: false };
+      },
+    });
+    await runYangTool('run_command', JSON.stringify({ command: 'node', args: ['a.js'] }), 'c1', ctx);
+    const real = resolveInSandbox(ws, '.');
+    expect(seen).toEqual({ read: [real, ctx.tmpDir], write: [real, ctx.tmpDir] });
+  });
+
   it('write then read, with evidence pointer and truncation', async () => {
     const ws = tempRoot();
     const ctx = toolCtx(ws);
@@ -126,6 +140,8 @@ describe('yang tools', () => {
     expect(badCmd.kind === 'continue' && badCmd.content).toMatch(/not allowed\. Allowed commands: node/);
     const unknown = await runYangTool('rm_rf', '{}', 'c4', ctx);
     expect(unknown.kind === 'continue' && unknown.content).toMatch(/Unknown tool/);
+    const loosen = await runYangTool('run_command', JSON.stringify({ command: 'node', args: ['--allow-fs-read=*', 'x.js'] }), 'c5', ctx);
+    expect(loosen.kind === 'continue' && loosen.content).toMatch(/node options are not allowed/);
   });
 
   it('deliver fills missing notes with null; tripwire must be a known id', async () => {
@@ -153,6 +169,21 @@ describe('respondStructured', () => {
     const feedback = second[second.length - 1]!;
     expect(feedback.role).toBe('tool');
     expect((feedback as { content: string }).content).toMatch(/invalid: n:/);
+  });
+
+  it('wraps a union schema so the tool parameters are an object at the root (Gemini rejects root anyOf)', async () => {
+    const Union = z.discriminatedUnion('verdict', [z.object({ verdict: z.literal('accept') }), z.object({ verdict: z.literal('clarify'), reason: z.string() })]);
+    const m = scripted({
+      t: [{ toolCalls: [{ name: 'respond', arguments: { value: { verdict: 'clarify', reason: 'why' } } }] }, { toolCalls: [{ name: 'respond', arguments: { verdict: 'accept' } }] }],
+    });
+    const a = await respondStructured({ model: m, tag: 't', system: 's', user: 'u', wire: Union, finalize: (w) => w });
+    expect(a.value).toEqual({ verdict: 'clarify', reason: 'why' });
+    const params = m.requests[0]!.tools![0]!.parameters;
+    expect(params.type).toBe('object');
+    expect(params.required).toEqual(['value']);
+    // tolerant: an unwrapped reply is accepted too
+    const b = await respondStructured({ model: m, tag: 't', system: 's', user: 'u', wire: Union, finalize: (w) => w });
+    expect(b.value).toEqual({ verdict: 'accept' });
   });
 
   it('accepts JSON in plain text when the model ignores the tool', async () => {

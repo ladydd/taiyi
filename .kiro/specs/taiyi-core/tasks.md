@@ -122,7 +122,7 @@
     - _Requirements: 12.5, 12.6_
 
 - [ ] 10. 收尾
-  - [ ] 10.1 用真实模型配置跑一次冒烟测试：DeepSeek 和 Gemini 各当一次阴、各当一次阳，重点检查多轮工具调用和结构化输出是否正常，把发现的问题记录下来（不放进 CI）
+  - [x] 10.1（Gemini 已完成，DeepSeek 待测）用真实模型配置跑一次冒烟测试：DeepSeek 和 Gemini 各当一次阴、各当一次阳，重点检查多轮工具调用和结构化输出是否正常，把发现的问题记录下来（不放进 CI）
   - [x] 10.2 编写 README：一句话定位、S 线和两道门的示意图、快速开始（包括离线演示：`provider: scripted`）、已知限制（没有容器隔离）、Kiro 使用说明（spec、steering）
     - README 里不能包含 `reference/` 下的任何原文
     - _Requirements: 黑客松约束_

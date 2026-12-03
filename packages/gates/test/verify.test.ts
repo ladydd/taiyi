@@ -97,6 +97,32 @@ describe('verify: command', () => {
   });
 });
 
+describe('verify: confinement', () => {
+  it('code run by a check cannot read or write outside its copy, nor start processes', async () => {
+    const s = setup();
+    writeFileSync(join(s.root, 'secret.txt'), 'top secret');
+    const outside = JSON.stringify(join(s.root, 'secret.txt'));
+    const criteria = [
+      crit('read', { kind: 'command', command: 'node', args: ['-e', `require('fs').readFileSync(${outside})`] }),
+      crit('write', { kind: 'command', command: 'node', args: ['-e', `require('fs').writeFileSync(${JSON.stringify(join(s.root, 'evil.txt'))}, 'x')`] }),
+      crit('spawn', { kind: 'command', command: 'node', args: ['-e', `require('child_process').execSync('whoami')`] }),
+      crit('inside', { kind: 'command', command: 'node', args: ['-e', `require('fs').writeFileSync('ok.txt', 'x')`] }),
+    ];
+    const r = await verify({ taskId: 'T1', attempt: 1, ...s, criteria, fixtures: [], commandAllowlist: ['node'] });
+    expect(r.results.map((x) => x.status)).toEqual(['fail', 'fail', 'fail', 'pass']);
+    expect(JSON.stringify(r.results[0]!.actual)).toContain('ERR_ACCESS_DENIED');
+  });
+
+  it('refuses node options that would loosen the permission model', async () => {
+    const r = await run({}, [
+      crit('c1', { kind: 'command', command: 'node', args: ['--allow-fs-read=*', '-e', '0'] }),
+      crit('c2', { kind: 'command', command: 'node', args: ['--import', 'x', '-e', '0'] }),
+    ]);
+    expect(r.results.map((x) => x.status)).toEqual(['error', 'error']);
+    expect(r.results[0]!.message).toMatch(/not allowed/);
+  });
+});
+
 describe('verify: function_cases', () => {
   const check = { kind: 'function_cases', module: 'src/slugify.ts', export: 'slugify', cases };
 

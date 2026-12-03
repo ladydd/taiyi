@@ -46,7 +46,7 @@ Requirements: Node 22+ and pnpm.
 
 ```bash
 pnpm install
-pnpm test            # 76 tests: unit, property-based (fast-check) and end-to-end
+pnpm test            # 81 tests: unit, property-based (fast-check) and end-to-end
 pnpm demo            # offline walkthrough, no API key needed
 ```
 
@@ -69,8 +69,10 @@ child process, and the derived answer.
 
 ### With real models
 
-Any OpenAI-compatible endpoint works (tested shape: DeepSeek, Gemini's `/v1beta/openai`). Each seat
-is configured independently — nothing says which one must be stronger.
+Any OpenAI-compatible endpoint works. Each seat is configured independently — nothing says which one
+must be stronger. Verified end to end against Gemini's `/v1beta/openai` endpoint (yin
+`gemini-4-hydrogen`, yang `gemini-3.8-flash`): multi-turn tool calls with thought signatures,
+structured output, and all five check kinds including `json_schema` and a fixture-driven `command`.
 
 ```bash
 cp taiyi.config.example.json taiyi.config.json   # edit models; keys stay in env vars
@@ -100,10 +102,12 @@ The check menu: `file_exists`, `file_matches`, `json_schema`, `command` (allow-l
 
 ## Known limitations
 
-- **No container isolation yet.** Yang's `run_command` and the verifier's child processes run code
-  that yang wrote on the host, inside the run's sandbox directory, without a shell, with a timeout and
-  a minimal environment. That is fine for local demos; do not point it at untrusted prompts. The
-  `Spawner` interface is where a Docker backend plugs in.
+- **Process-level confinement, not a container.** `node` launched by yang or by a check runs under
+  Node's permission model (`--permission`): it can read and write only the run's workspace (or the
+  verify copy) and tmp, and it cannot start further processes. Options that would loosen this
+  (`--allow-*`, `--import`, `-r`, …) are refused. Every child runs without a shell, with a timeout
+  and a minimal environment (no API keys). Other allow-listed programs are not confined this way,
+  so keep the allow-list at `node`. The `Spawner` interface is where a Docker backend plugs in.
 - One mode so far (yin dispatches, yang executes). The `Mode` interface is built for others, e.g.
   "both execute, compare by verification".
 

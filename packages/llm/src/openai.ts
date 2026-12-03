@@ -35,15 +35,31 @@ export class LlmHttpError extends Error {
   }
 }
 
-const UNSUPPORTED_SCHEMA_KEYS = new Set(['$schema', '$id', '$ref', '$defs', 'definitions', 'additionalProperties', '$comment']);
+/*
+ * Keywords removed before a schema is sent to a provider. Some layers reject them outright; Gemini
+ * also rejects schemas whose constraints compile to "too many states" (length limits, numeric bounds,
+ * regex patterns, especially when nested). The receiving side re-validates everything with zod, so
+ * the model only needs the shape: types, properties, required, enums, descriptions.
+ */
+const UNSUPPORTED_SCHEMA_KEYS = new Set([
+  '$schema', '$id', '$ref', '$defs', 'definitions', 'additionalProperties', '$comment',
+  'minLength', 'maxLength', 'minItems', 'maxItems', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum',
+  'multipleOf', 'pattern', 'format', 'default', 'examples', 'uniqueItems', 'minProperties', 'maxProperties', 'title',
+]);
 
-/** Strip JSON Schema keywords that some OpenAI-compatible layers reject. */
+/** Reduce a JSON Schema to the structural subset every OpenAI-compatible layer accepts. */
 export function minimalSchema(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(minimalSchema);
   if (schema && typeof schema === 'object') {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(schema as Record<string, unknown>)) {
-      if (UNSUPPORTED_SCHEMA_KEYS.has(k)) continue;
+    for (const [rawKey, v] of Object.entries(schema as Record<string, unknown>)) {
+      if (UNSUPPORTED_SCHEMA_KEYS.has(rawKey)) continue;
+      // oneOf is not universally supported; anyOf is, and zod re-validates the exact branch.
+      const k = rawKey === 'oneOf' ? 'anyOf' : rawKey;
+      if (k === 'const') {
+        out.enum = [v];
+        continue;
+      }
       // Keep user-named properties intact; only recurse into their schemas.
       out[k] = k === 'properties' && v && typeof v === 'object'
         ? Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([pk, pv]) => [pk, minimalSchema(pv)]))

@@ -57,6 +57,11 @@ protocol ◀── dojo ◀──┐
 
 外部依赖控制在最少：`zod`（工具参数的 JSON Schema 用 zod 4 自带的 `z.toJSONSchema` 生成）、`ajv`（gates 里的 `json_schema` 检查用）、`hono`、`@hono/node-server`、`tsx`（gates 用来运行 `function_cases` 的 harness）、`vitest`、`fast-check`。runId 由 dojo 的 `newRunId()` 生成，格式是 base36 毫秒时间戳加随机后缀，可以按时间排序，不需要额外依赖 ulid。
 
+真实模型冒烟测试（Gemini）暴露出三个问题，均已修复：
+- Gemini 拒绝约束太多的 schema（报错 "too many states"）。现在发给模型的 schema 只保留结构，`minLength`、`maximum`、`pattern` 这类约束全部去掉，回来的数据再用 zod 完整校验。
+- function calling 要求参数 schema 的根节点是 object，联合类型会编译成根节点 `anyOf`，导致 Gemini 返回 400。现在联合类型包装成 `{ value: ... }` 再发给模型，解析回复时拆包。
+- 进程隔离：阳和检查启动的 `node` 一律在 Node 权限模型（`--permission`）下运行，只能读写工作区和 tmp，不能再启动子进程。`.ts` 模块改用 Node 自带的类型剥离来加载，`gates` 不再依赖 tsx。
+
 实现时和本文的两处差别：
 - 结构化输出用 `tool_choice: "required"`，不指定工具名，因为各家兼容层对"指定函数名"的支持不一致。模型如果不调用工具、直接输出文本，就从文本里提取 JSON 作为兜底。
 - 不能使用 `redispatch` 时，阴的可选决策里不会出现它；同时 `finalizeDecision` 会校验 `taskId` 必须在可重派的任务列表里。

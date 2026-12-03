@@ -115,6 +115,31 @@ describe('minimalSchema', () => {
     const s = { $schema: 'x', type: 'object', properties: { $ref: { type: 'string', additionalProperties: false } } };
     expect(minimalSchema(s)).toEqual({ type: 'object', properties: { $ref: { type: 'string' } } });
   });
+
+  it('removes constraints that blow up constrained decoding, keeping structure', () => {
+    const s = {
+      type: 'object',
+      required: ['kind', 'pattern'],
+      properties: {
+        kind: { const: 'file_matches' },
+        pattern: { type: 'string', minLength: 1, maxLength: 2000, pattern: '^x' },
+        n: { type: 'integer', minimum: 0, maximum: 9, default: 1 },
+        list: { type: 'array', items: { type: 'string', format: 'date-time' }, maxItems: 20 },
+        either: { oneOf: [{ type: 'string' }, { type: 'number' }] },
+      },
+    };
+    expect(minimalSchema(s)).toEqual({
+      type: 'object',
+      required: ['kind', 'pattern'],
+      properties: {
+        kind: { enum: ['file_matches'] },
+        pattern: { type: 'string' },
+        n: { type: 'integer' },
+        list: { type: 'array', items: { type: 'string' } },
+        either: { anyOf: [{ type: 'string' }, { type: 'number' }] },
+      },
+    });
+  });
 });
 
 describe('scripted', () => {

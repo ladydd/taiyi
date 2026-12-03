@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "@taiyi/protocol": "workspace:*",
-    "ajv": "^8.20.0",
-    "tsx": "^4.23.15"
+    "ajv": "^8.20.0"
   }
 }

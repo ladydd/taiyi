@@ -10,6 +10,18 @@ export function toolParameters(schema: z.ZodType): Record<string, unknown> {
   return z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any', target: 'draft-7' }) as Record<string, unknown>;
 }
 
+/**
+ * Function-calling APIs require the arguments schema to be an object at the root. A union
+ * (e.g. AssessVerdict, YinDecision) compiles to a root anyOf, which providers reject (Gemini: 400).
+ * Such schemas are wrapped as { value: <schema> } and unwrapped when the reply is parsed.
+ */
+export function respondParameters(schema: z.ZodType): { parameters: Record<string, unknown>; wrapped: boolean } {
+  const s = toolParameters(schema);
+  if (s.type === 'object') return { parameters: s, wrapped: false };
+  const { $schema: _drop, ...inner } = s;
+  return { parameters: { type: 'object', properties: { value: inner }, required: ['value'] }, wrapped: true };
+}
+
 export class StructuredOutputError extends Error {
   constructor(
     message: string,
@@ -59,11 +71,18 @@ export interface StructuredResult<T> {
 }
 
 export async function respondStructured<W, T>(req: StructuredRequest<W, T>): Promise<StructuredResult<T>> {
+  const { parameters, wrapped } = respondParameters(req.wire);
   const tool: ToolDef = {
     name: 'respond',
-    description: req.description ?? 'Submit your answer. Call this exactly once with arguments matching the schema.',
-    parameters: toolParameters(req.wire),
+    description:
+      req.description ??
+      (wrapped
+        ? 'Submit your answer. Call this exactly once; put your answer object in "value".'
+        : 'Submit your answer. Call this exactly once with arguments matching the schema.'),
+    parameters,
   };
+  const unwrap = (raw: unknown): unknown =>
+    wrapped && raw && typeof raw === 'object' && 'value' in (raw as Record<string, unknown>) ? (raw as Record<string, unknown>).value : raw;
   const messages: ChatMessage[] = [
     { role: 'system', content: req.system },
     { role: 'user', content: req.user },
@@ -86,7 +105,7 @@ export async function respondStructured<W, T>(req: StructuredRequest<W, T>): Pro
 
     const respondCall: ToolCall | undefined = res.toolCalls.find((t) => t.name === 'respond');
     try {
-      const raw = respondCall ? JSON.parse(respondCall.arguments) : extractJson(res.message.content ?? '');
+      const raw = unwrap(respondCall ? JSON.parse(respondCall.arguments) : extractJson(res.message.content ?? ''));
       const parsed = req.wire.parse(raw);
       return { value: req.finalize(parsed), usage, attempts: attempt };
     } catch (e) {

@@ -35,3 +35,14 @@ export const RelPath = z
 export const Id = z.string().regex(/^[A-Za-z0-9_.-]{1,40}$/, 'must be 1-40 chars of [A-Za-z0-9_.-]');
 
 export const SeqPointer = z.number().int().positive();
+
+/**
+ * Node options that would loosen or bypass the permission model the dojo runs `node` under
+ * (or preload code before it). Neither seat may pass them; both gates and seats enforce this.
+ */
+const LOOSENING_NODE_ARG =
+  /^(--(allow-|permission|experimental-permission|no-permission|import|require|loader|experimental-loader|env-file|experimental-default-type|disable-warning=ExperimentalWarning)|-r)/;
+
+export function unsafeNodeArgs(args: readonly string[]): string[] {
+  return args.filter((a) => LOOSENING_NODE_ARG.test(a));
+}

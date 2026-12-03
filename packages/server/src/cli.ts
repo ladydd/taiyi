@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { loadRun, projectBoard } from '@taiyi/dojo';
 import { scripted } from '@taiyi/seats';
@@ -12,6 +12,7 @@ const USAGE = `太一 Taiyi
 Usage:
   taiyi demo                      offline walkthrough with scripted models (no API key needed)
   taiyi run "<prompt>"            run one 太极 call with the models in taiyi.config.json
+  taiyi run --prompt-file <path>  same, prompt read from a UTF-8 file
   taiyi replay <runId>            replay a finished run from its event log
   taiyi serve                     start the HTTP + SSE server
 
@@ -47,7 +48,17 @@ async function runAndPrint(manager: RunManager, prompt: string): Promise<number>
   return board.status === 'finished' ? 0 : 1;
 }
 
+/** Load API keys from a git-ignored .env at the repo root, if present. Existing env vars win. */
+function loadDotEnv(): void {
+  const p = join(repoRoot(), '.env');
+  if (!existsSync(p)) return;
+  const before = { ...process.env };
+  process.loadEnvFile(p);
+  for (const [k, v] of Object.entries(before)) process.env[k] = v;
+}
+
 export async function main(argv: string[]): Promise<number> {
+  loadDotEnv();
   const [cmd, ...rest] = argv;
   switch (cmd) {
     case 'demo': {
@@ -57,7 +68,10 @@ export async function main(argv: string[]): Promise<number> {
       return runAndPrint(manager, DEMO_PROMPT);
     }
     case 'run': {
-      const prompt = rest.filter((a, i) => !a.startsWith('--') && rest[i - 1] !== '--config').join(' ').trim();
+      const promptFile = arg('--prompt-file', rest);
+      const prompt = promptFile
+        ? readFileSync(resolve(repoRoot(), promptFile), 'utf8').trim()
+        : rest.filter((a, i) => !a.startsWith('--') && rest[i - 1] !== '--config').join(' ').trim();
       if (!prompt) {
         console.error('usage: taiyi run "<prompt>"');
         return 2;

@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, relative } from 'node:path';
 import { z } from 'zod';
-import { FieldNotes, Id, RelPath, type TaskDelivery, type TripwireReport, type Tripwire } from '@taiyi/protocol';
+import { FieldNotes, Id, RelPath, unsafeNodeArgs, type TaskDelivery, type TripwireReport, type Tripwire } from '@taiyi/protocol';
 import type { ToolDef } from '@taiyi/llm';
 import { resolveInSandbox, SandboxError } from './sandbox';
 import { toolParameters } from './structured';
@@ -19,6 +19,7 @@ export type ProcessRunner = (req: {
   timeoutMs: number;
   tmpDir: string;
   signal?: AbortSignal;
+  confine?: { read: string[]; write: string[] };
 }) => Promise<{ exitCode: number | null; stdout: string; stderr: string; timedOut: boolean; aborted: boolean; error?: string }>;
 
 export interface ToolRecorder {
@@ -167,12 +168,20 @@ export async function runYangTool(name: string, rawArgs: string, callId: string,
         if (!ctx.commands.includes(a.command)) {
           return done(false, `Command "${a.command}" is not allowed. Allowed commands: ${ctx.commands.join(', ') || 'none'}. Shell syntax (pipes, &&) is not supported.`);
         }
+        const unsafe = a.command === 'node' ? unsafeNodeArgs(a.args) : [];
+        if (unsafe.length) {
+          return done(false, `These node options are not allowed: ${unsafe.join(' ')}. Run your script directly, e.g. node file.js (.ts files work too).`);
+        }
+        const cwd = resolveInSandbox(ctx.root, '.');
+        // node runs under the permission model: it can read/write the workspace and tmp, nothing else,
+        // and it cannot start further processes.
         const r = await ctx.runProcess({
           cmd: a.command,
           args: a.args,
-          cwd: resolveInSandbox(ctx.root, '.'),
+          cwd,
           timeoutMs: ctx.commandTimeoutMs,
           tmpDir: ctx.tmpDir,
+          confine: { read: [cwd, ctx.tmpDir], write: [cwd, ctx.tmpDir] },
           ...(ctx.signal ? { signal: ctx.signal } : {}),
         });
         if (r.error) return done(false, `Could not start "${a.command}": ${r.error}`);

@@ -1,8 +1,8 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { resolve, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Check, CheckKind, CriterionStatus } from '@taiyi/protocol';
+import { unsafeNodeArgs } from '@taiyi/protocol';
 import type { Spawner } from './spawn';
 
 export interface CheckContext {
@@ -111,7 +111,17 @@ const command: Executor<'command'> = async (c, ctx) => {
   if (!ctx.commandAllowlist.includes(c.command)) {
     return { status: 'error', message: `command "${c.command}" is not allowed; allowed: ${ctx.commandAllowlist.join(', ') || '(none)'}` };
   }
-  const r = await ctx.spawner({ cmd: c.command, args: c.args, cwd: ctx.dir, timeoutMs: c.timeoutMs, tmpDir: ctx.tmpDir, ...(ctx.signal ? { signal: ctx.signal } : {}) });
+  const unsafe = c.command === 'node' ? unsafeNodeArgs(c.args) : [];
+  if (unsafe.length) return { status: 'error', message: `node options not allowed in checks: ${unsafe.join(' ')}` };
+  const r = await ctx.spawner({
+    cmd: c.command,
+    args: c.args,
+    cwd: ctx.dir,
+    timeoutMs: c.timeoutMs,
+    tmpDir: ctx.tmpDir,
+    confine: { read: [ctx.dir], write: [ctx.dir, ctx.tmpDir] },
+    ...(ctx.signal ? { signal: ctx.signal } : {}),
+  });
   if (r.error) return { status: 'error', message: `could not start "${c.command}": ${r.error}` };
   if (r.timedOut) return { status: 'error', message: `timed out after ${c.timeoutMs} ms` };
   if (r.aborted) return { status: 'error', message: 'aborted' };
@@ -124,11 +134,6 @@ const command: Executor<'command'> = async (c, ctx) => {
 const HARNESS = fileURLToPath(new URL('./harness.mjs', import.meta.url));
 const MARK = '__TAIYI_RESULT__';
 
-function tsxLoaderUrl(): string {
-  const req = createRequire(import.meta.url);
-  return pathToFileURL(req.resolve('tsx')).href;
-}
-
 const functionCases: Executor<'function_cases'> = async (c, ctx) => {
   const modulePath = inside(ctx.dir, c.module);
   if (!modulePath) return { status: 'error', message: `path escapes the workspace: ${c.module}` };
@@ -137,12 +142,15 @@ const functionCases: Executor<'function_cases'> = async (c, ctx) => {
   } catch {
     return { status: 'fail', expected: 'module exists', actual: 'missing', message: `${c.module} does not exist` };
   }
+  // .ts modules load through Node's built-in type stripping (erasable TypeScript syntax only).
+  // The harness runs confined: it may read the verify copy and itself, and write nowhere but tmp.
   const r = await ctx.spawner({
     cmd: 'node',
-    args: ['--import', tsxLoaderUrl(), HARNESS],
+    args: [HARNESS],
     cwd: ctx.dir,
     timeoutMs: c.timeoutMs,
     tmpDir: ctx.tmpDir,
+    confine: { read: [ctx.dir, dirname(HARNESS)], write: [ctx.tmpDir] },
     stdin: JSON.stringify({ modulePath, exportName: c.export, cases: c.cases }),
     ...(ctx.signal ? { signal: ctx.signal } : {}),
   });
