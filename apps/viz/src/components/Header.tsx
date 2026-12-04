@@ -1,18 +1,24 @@
 import { useState } from 'react';
 import type { Recording } from '../lib/useRun';
 
+export type Lang = 'en' | 'zh';
+
 export function Header({
   recordings,
   selected,
   onRecording,
   onLive,
   liveError,
+  lang,
+  onLang,
 }: {
   recordings: Recording[];
   selected: string | null;
   onRecording(r: Recording): void;
   onLive(base: string, prompt: string, mode: 'dispatch-execute' | 'dual-execute'): void;
   liveError: string | null;
+  lang: Lang;
+  onLang(l: Lang): void;
 }) {
   const [showLive, setShowLive] = useState(false);
   const [base, setBase] = useState('http://127.0.0.1:7788');
@@ -21,28 +27,25 @@ export function Header({
 
   return (
     <header className="top">
-      <div className="brand">
-        <span className="glyph">☯</span>
-        <div>
-          <h1>
-            太一 <span>Taiyi</span>
-          </h1>
-          <p>agents that don't grade their own homework · 干活的永远不是签字验收的</p>
-        </div>
-      </div>
       <nav className="recordings">
         {recordings.map((r) => (
-          <button key={r.id} className={`rec ${selected === r.id ? 'on' : ''}`} onClick={() => onRecording(r)} title={`${r.blurb}\n${r.blurb_en}`}>
+          <button key={r.id} className={`rec ${selected === r.id ? 'on' : ''}`} onClick={() => onRecording(r)} title={lang === 'zh' ? r.blurb : r.blurb_en}>
             {r.real && <span className="real">real</span>}
-            {r.title}
-            <small>{r.title_en}</small>
+            {lang === 'zh' ? r.title : r.title_en}
           </button>
         ))}
         <button className={`rec live ${showLive ? 'on' : ''}`} onClick={() => setShowLive(!showLive)}>
-          ● 实时
-          <small>live</small>
+          ● {lang === 'zh' ? '实时' : 'live'}
         </button>
       </nav>
+      <div className="lang-switch" role="group" aria-label="language">
+        <button className={lang === 'en' ? 'on' : ''} onClick={() => onLang('en')}>
+          EN
+        </button>
+        <button className={lang === 'zh' ? 'on' : ''} onClick={() => onLang('zh')}>
+          中文
+        </button>
+      </div>
       {showLive && (
         <form
           className="live-form"

@@ -39,7 +39,7 @@ test.describe('app 1: data migration console', () => {
     await expect(cards.nth(0).locator('li.fail .tag.sealed')).toHaveCount(4);
     await expect(cards.nth(1)).toHaveClass(/ok/);
     await expect(page.locator('.mig-gate')).toHaveClass(/open/);
-    await expect(page.locator('.release')).toBeEnabled();
+    await expect(page.locator('.release:not(.secondary)')).toBeEnabled();
     await expect(page.locator('.mig-gate .hash')).toContainText(/sha256 [0-9a-f]{24}/);
     // the snapshot rows that trip migrations up are shown
     await expect(page.locator('.mig-table')).toContainText('no name, still has orders');
@@ -53,7 +53,7 @@ test.describe('app 1: data migration console', () => {
     // step back to just after the first verification
     for (let i = 0; i < 25; i++) await page.locator('.appc-play button', { hasText: '◀' }).click();
     await expect(page.locator('.mig-gate')).toHaveClass(/shut/);
-    await expect(page.locator('.release')).toBeDisabled();
+    await expect(page.locator('.release:not(.secondary)')).toBeDisabled();
   });
 
   test('the real Gemini run is released, and the S-line replay is one click away', async ({ page }) => {
@@ -93,6 +93,18 @@ test.describe('app 2: incident investigation console', () => {
     await expect(page.locator('.inc-attempts button')).toHaveCount(3);
     await page.locator('.inc-attempts button').nth(1).click();
     await expect(page.locator('.checks .checker-out')).toContainText('47'); // yin's own checker wording; the recount is 47
+    // a rejected attempt is never shown under the green bar
+    await expect(page.locator('.inc-verdict')).toHaveClass(/bad/);
+    await expect(page.locator('.inc-verdict')).toContainText('Attempt 2 was rejected');
+    await page.locator('.inc-attempts button').nth(0).click();
+    await expect(page.locator('.inc-verdict')).toHaveClass(/pending/);
+    await page.locator('.inc-attempts button').nth(2).click();
+    await expect(page.locator('.inc-verdict')).toHaveClass(/ok/);
+    // clicking a citation scrolls the log box, not the page
+    const before = await page.evaluate(() => window.scrollY);
+    await page.locator('.finding .cite').first().click();
+    await expect(page.locator('.logline.cited')).toHaveCount(1);
+    expect(await page.evaluate(() => window.scrollY)).toBe(before);
     // the tripwire report quoted one planted sentence: it reached the planner as yang's report, and the page says so
     await expect(page.locator('.fw-row b.bad')).toHaveCount(1);
   });

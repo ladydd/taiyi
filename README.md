@@ -175,7 +175,7 @@ Requirements: Node 22.6+ (24+ recommended; developed on 26) and pnpm. On Node 22
 
 ```bash
 pnpm install
-pnpm test            # 208 tests: unit, property-based (fast-check), red-team and end-to-end
+pnpm test            # 209 tests: unit, property-based (fast-check), red-team and end-to-end
 pnpm test:e2e        # 56 browser tests of the replay site and both app consoles (Playwright; uses the installed Edge on Windows)
 pnpm demo            # offline walkthrough, no API key needed
 pnpm demo --mode dual

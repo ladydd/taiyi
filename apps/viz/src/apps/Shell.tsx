@@ -19,7 +19,7 @@ export function AppNav({ current }: { current: AppId | 'core' }) {
   return (
     <nav className="appnav" aria-label="applications">
       <span className="appnav-brand">
-        <span className="glyph">☯</span> Taiyi <small>one skeleton, two apps</small>
+        <span className="glyph">☯</span> 太一 Taiyi <small>agents that don't grade their own homework</small>
       </span>
       {link('migrate', 'Data migration', 'app 1 · acts')}
       {link('incident', 'Incident investigation', 'app 2 · judges')}

@@ -64,7 +64,8 @@ export interface Investigation {
  */
 export function investigation(board: Awaited<StartedRun['done']>, workspaceFor: (seat: Seat) => string): Investigation {
   const verdict = runVerdict(board);
-  const task = board.tasks[board.tasks.length - 1];
+  // the task the verdict names (in dual-execute: the winning lane), else the latest one
+  const task = board.tasks.find((t) => t.taskId === verdict.winningTaskId) ?? board.tasks[board.tasks.length - 1];
   const attempt = task?.attempts[task.attempts.length - 1];
   const path = task ? join(workspaceFor(task.executor), REPORT_FILE) : '';
   if (!task || !attempt || !existsSync(path)) return { verdict, trusted: false, reason: 'no report', findings: [] };

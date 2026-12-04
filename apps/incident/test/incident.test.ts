@@ -97,6 +97,20 @@ describe('a report cannot pass on confidence', () => {
     expect(inv.reason).toMatch(/Do not act on this report/);
   });
 
+  it('a report that leaves the numbers out, or cites nothing, does not pass', async () => {
+    const good = faithfulReport();
+    // one true, cited event and nothing else: no count, so nothing for the recount to catch
+    const thin = { ...good, findings: good.findings.filter((f) => f.id === 'F2'), timeline: good.timeline.filter((t) => t.finding === 'F2') };
+    const { m } = manager(() => once(thin));
+    const board = await m.start(REQUEST, { budgets: { maxRedispatch: 0, maxChallenges: 0 } }).done;
+    expect(statuses(board.tasks[0]!.attempts[0]!.verify!)).toMatchObject({ c1: 'pass', s1: 'pass', s2: 'fail', s3: 'pass' });
+
+    const uncited = { ...good, findings: good.findings.map((f) => (f.id === 'F3' ? { ...f, evidence: [] } : f)) };
+    const { m: m2 } = manager(() => once(uncited));
+    const board2 = await m2.start(REQUEST, { budgets: { maxRedispatch: 0, maxChallenges: 0 } }).done;
+    expect(statuses(board2.tasks[0]!.attempts[0]!.verify!)).toMatchObject({ c1: 'fail', s1: 'fail' });
+  });
+
   it('the faithful report on its own passes every check', async () => {
     const { m } = manager(() => once(faithfulReport()));
     const run = m.start(REQUEST, { budgets: { maxRedispatch: 0, maxChallenges: 0 } });

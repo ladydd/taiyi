@@ -83,6 +83,9 @@ const keyFile = join(ROOT, 'reference', 'gemini.txt');
 const realKey = existsSync(keyFile) ? /x-goog-api-key\s*:\s*([A-Za-z0-9_.\-]{20,})/i.exec(readFileSync(keyFile, 'utf8'))?.[1] : undefined;
 const KEYLIKE = [/AIza[0-9A-Za-z_-]{30,}/, /\bAQ\.[A-Za-z0-9_-]{30,}/, /\bsk-[A-Za-z0-9]{20,}/, /Bearer\s+[A-Za-z0-9._-]{20,}/];
 
+/** Accounts that appear in the apps' synthetic sample data. */
+const SAMPLE_ACCOUNTS = new Set(['deploy', 'alice', 'bob']);
+
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Names that identify this machine or its user. Very short ones are skipped: replacing them would mangle ordinary text. */
 const IDENTITY = [
@@ -101,7 +104,8 @@ function scrub(value) {
       .replaceAll(ROOT.replaceAll('\\', '/'), '<repo>')
       .replace(/[A-Za-z]:[\\/]+Users[\\/]+[^\\/"'\s]+/g, '<home>')
       .replace(/(^|[^A-Za-z0-9<])[\\/]+Users[\\/]+[^\\/"'\s]+/g, '$1<home>')
-      .replace(/\/(home|Users)\/[^/"'\s]+/g, '<home>');
+      // POSIX home dirs; the sample logs' own accounts (e.g. /home/deploy) are scenario data, not this machine
+      .replace(/\/(home|Users)\/([^/"'\s]+)/g, (m, _d, name) => (SAMPLE_ACCOUNTS.has(name) ? m : '<home>'));
     for (const [re, tag] of IDENTITY) s = s.replace(re, tag);
     return s;
   }

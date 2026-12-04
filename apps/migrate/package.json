@@ -7,7 +7,8 @@
   "description": "Production data migration on the Taiyi skeleton: the agent never touches production; a migration is released only after sealed invariants pass on a fresh copy.",
   "exports": {
     ".": "./src/index.ts",
-    "./scenario": "./src/scenario.ts"
+    "./scenario": "./src/scenario.ts",
+    "./apply": "./src/apply.ts"
   },
   "dependencies": {
     "@taiyi/modes": "workspace:*",

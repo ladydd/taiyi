@@ -49,7 +49,9 @@ if (mode === 'quotes') {
     }
   }
 } else if (mode === 'counts') {
-  for (const f of findings.filter((x) => x.kind === 'count')) {
+  const counted = findings.filter((x) => x.kind === 'count');
+  if (counted.length === 0) fail('the report has no count finding; a report that leaves the numbers out proves nothing');
+  for (const f of counted) {
     const c = f.count;
     if (!c || !LOGS.includes(c.file) || !Array.isArray(c.contains) || c.contains.length === 0) fail(f.id + ' is a count without a usable count');
     const n = lines[c.file].filter((l) => c.contains.every((s) => l.includes(s))).length;

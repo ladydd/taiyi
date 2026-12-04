@@ -66,7 +66,12 @@ test.describe('recordings', () => {
     await expect(count(page)).toHaveText(`${events('demo-challenge')}/${events('demo-challenge')}`);
     await page.locator('.rec', { hasText: 'real: dual-execute' }).click();
     await expect(page.locator('.rec.on')).toContainText('real: dual-execute');
+    await expect(page.locator('.blurb')).toContainText('both pass 3/3');
+    await expect(page).toHaveURL(/rec=real-dual/);
+    await page.locator('.lang-switch button', { hasText: '中文' }).click();
+    await expect(page.locator('.rec.on')).toContainText('真实 · 两边都做');
     await expect(page.locator('.blurb')).toContainText('两边都 3/3');
+    await expect(page).toHaveURL(/lang=zh/);
     await expect(page).toHaveURL(/rec=real-dual/);
   });
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppNav } from './apps/Shell';
-import { Header } from './components/Header';
+import { Header, type Lang } from './components/Header';
 import { TaijiStage } from './components/TaijiStage';
 import { YinPanel } from './components/YinPanel';
 import { YangPanel } from './components/YangPanel';
@@ -22,6 +22,7 @@ export function App() {
   });
   const [step, setStep] = useState<number | null>(null);
   const [yinView, setYinView] = useState(false);
+  const [lang, setLang] = useState<Lang>(() => (new URLSearchParams(location.search).get('lang') === 'zh' ? 'zh' : 'en'));
   const [liveError, setLiveError] = useState<string | null>(null);
   const [focus, setFocus] = useState<number | null>(null);
   const run = useRun(source);
@@ -47,8 +48,9 @@ export function App() {
     if (view === 'raw') q.set('mode', 'raw');
     if (view === 'story' && step) q.set('step', String(step));
     if (view === 'raw' && yinView) q.set('view', 'yin');
+    if (lang === 'zh') q.set('lang', 'zh');
     history.replaceState(null, '', `?${q}`);
-  }, [source, yinView, view, step]);
+  }, [source, yinView, view, step, lang]);
 
   const onStep = useCallback((s: number | null) => setStep(s), []);
   const onStepApplied = useCallback(() => setInitialStep(null), []);
@@ -85,12 +87,12 @@ export function App() {
           }
         }}
         liveError={liveError}
+        lang={lang}
+        onLang={setLang}
       />
       <div className="subbar">
         {blurb ? (
-          <div className="blurb">
-            {blurb.blurb} <em>{blurb.blurb_en}</em>
-          </div>
+          <div className="blurb">{lang === 'zh' ? blurb.blurb : blurb.blurb_en}</div>
         ) : (
           <div className="blurb">{source?.kind === 'live' ? '实时运行 · live run' : ''}</div>
         )}

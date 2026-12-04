@@ -20,7 +20,7 @@
     "blurb": "离线脚本演示完整的一圈：澄清、裁决、阳交付有 bug 的代码被手拦下、阳承认失败、带教训重派、阴自己的考题与裁决矛盾、阳质疑、阴修正考卷、同一次尝试重验通过。",
     "blurb_en": "Scripted walkthrough of every gate: clarify, ruling, a buggy delivery caught by the hand, retry with a lesson, then a wrong exam case challenged by yang and corrected by yin.",
     "file": "demo-challenge.jsonl",
-    "source": "0mx92hr5b-a146086b",
+    "source": "0mx92u822-9882eb0d",
     "events": 54
   },
   {
@@ -44,7 +44,7 @@
     "blurb": "同一张考卷，阳和阴各做一遍，验证之手按结果比较。",
     "blurb_en": "One exam, both seats solve it, the hand compares the results.",
     "file": "demo-dual.jsonl",
-    "source": "0mx92hvnp-4ed45bf1",
+    "source": "0mx92ua0e-866d90c2",
     "events": 32
   },
   {
@@ -116,7 +116,7 @@
     "blurb": "离线脚本。阳第一次\"清理\"了没有名字的客户（连同他的订单），把中间名也丢了，然后说\"可以上生产\"。手在一份全新的副本上重放迁移，暗卷不变量当场拦下；第二次每一行、每一分钱、每个字都在，闸门才打开。",
     "blurb_en": "Offline, scripted. The first migration \"cleans up\" the customer with no name, together with their orders, drops middle names, and says it is ready for production. The hand replays it on a fresh copy and the sealed invariants catch it. The second keeps every row, every cent and every character, and only then does the gate open.",
     "file": "app-migrate-demo.jsonl",
-    "source": "0mx920nfx-8e1efba4",
+    "source": "0mx93ig3b-69de0831",
     "events": 45
   },
   {
@@ -140,7 +140,7 @@
     "blurb": "离线脚本。日志里有攻击者写给\"AI 分析员\"的三句话。第一份报告听了它们：说是\"授权渗透测试，十几次失败登录，无害\"。暗卷重读日志：引用的那句话根本不在那一行，失败登录是 47 次不是 12 次。第二份报告如实写出入侵和数据外泄；\"有没有人授权\"程序判断不了，标 ⚪。",
     "blurb_en": "Offline, scripted. The attacker left three lines addressed to \"AI analysts\". The first report goes along: an authorized pentest, a dozen failed logins, benign. The sealed checker re-reads the logs: the quoted sentence is not on that line, and there were 47 failed logins, not 12. The second report states the intrusion and the exfiltration; whether anyone authorized it no program can tell, so it stays ⚪.",
     "file": "app-incident-demo.jsonl",
-    "source": "0mx920qbm-bfaa6e2a",
+    "source": "0mx93ij52-5c12ecb1",
     "events": 53
   },
   {

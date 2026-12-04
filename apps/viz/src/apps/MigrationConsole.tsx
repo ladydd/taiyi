@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { APPLY } from '@taiyi/app-migrate/apply';
 import { REQUEST, snapshot } from '@taiyi/app-migrate/scenario';
 import { MARK, attemptsOf, examOf, verdictOf } from '../lib/appRun';
 import { download, sha256 } from '../lib/browser';
@@ -139,6 +140,9 @@ function Migration({ run }: { run: RunState }) {
             <p className="gate-state ok">Released: every check of {verdict.taskId} passed.</p>
             <button className="release" onClick={() => download('migrate.mjs', script)}>
               Download the verified migration
+            </button>
+            <button className="release secondary" onClick={() => download('apply.mjs', APPLY)}>
+              Download apply.mjs
             </button>
             <p className="note mono hash">sha256 {hash ? `${hash.slice(0, 24)}…` : '…'}</p>
             <p className="note">

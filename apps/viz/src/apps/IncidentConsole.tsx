@@ -105,9 +105,8 @@ function Incident({ run }: { run: RunState }) {
             </button>
           ))}
         </div>
-        <div className={`inc-verdict ${verdict.verified ? 'ok' : 'bad'}`}>
-          {verdict.verified ? '🛡 Every count, quote and time in the final report was re-checked against the logs.' : run.board.status === 'running' ? 'Investigation in progress…' : '⚠ Not verified. Do not act on this report.'}
-        </div>
+        <VerdictBar shown={shown} isLast={shown === attempts[attempts.length - 1]} verified={verdict.verified} running={run.board.status === 'running'} />
+
         {shown?.claim && (
           <blockquote className="claim">
             <span className="who">the investigator says (unverified):</span> {shown.claim}
@@ -190,6 +189,26 @@ function Incident({ run }: { run: RunState }) {
   );
 }
 
+/** The verdict for the attempt on screen: a rejected attempt is never shown under a green bar. */
+function VerdictBar({ shown, isLast, verified, running }: { shown?: { attempt: number; verify?: { passed: boolean }; claim?: string }; isLast: boolean; verified: boolean; running: boolean }) {
+  let cls = 'bad';
+  let text: string;
+  if (!shown) text = running ? 'Investigation in progress…' : '⚠ No report.';
+  else if (!shown.verify) {
+    cls = 'pending';
+    text = running && isLast ? `Attempt ${shown.attempt}: in progress…` : `Attempt ${shown.attempt} never reached the hand (it stopped before delivering a report).`;
+  } else if (!shown.verify.passed) {
+    text = `❌ Attempt ${shown.attempt} was rejected by the hand: its report did not survive the recheck.${isLast ? ' Do not act on it.' : ' See the later attempt.'}`;
+  } else if (isLast && verified) {
+    cls = 'ok';
+    text = '🛡 Every count, quote and time in this report was re-checked against the logs.';
+  } else {
+    cls = 'pending';
+    text = `Attempt ${shown.attempt} passed its checks, but the run has not been verified as a whole.`;
+  }
+  return <div className={`inc-verdict ${cls}`}>{text}</div>;
+}
+
 function Check({ r, label, sealed }: { r?: VerifyResult; label: string; sealed?: boolean }) {
   // the checker's own words: whatever it printed, on stdout or stderr
   const a = r?.actual && typeof r.actual === 'object' ? (r.actual as { stdout?: unknown; stderr?: unknown }) : {};
@@ -213,7 +232,10 @@ function LogView({ file, lines, marked }: { file: string; lines: string[]; marke
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const n = marked[0];
-    if (n) box.current?.querySelector(`[data-line="${n}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const el = box.current;
+    const line = n ? el?.querySelector<HTMLElement>(`[data-line="${n}"]`) : null;
+    // scroll the log box only; scrollIntoView would drag the whole page along
+    if (el && line) el.scrollTo({ top: line.offsetTop - el.clientHeight / 2 + line.offsetHeight / 2, left: 0, behavior: 'smooth' });
   }, [file, marked]);
   return (
     <div className="logview" ref={box}>
@@ -222,8 +244,8 @@ function LogView({ file, lines, marked }: { file: string; lines: string[]; marke
         return (
           <div key={i} data-line={i + 1} className={`logline ${marked.includes(i + 1) ? 'cited' : ''} ${planted ? 'planted' : ''}`}>
             <span className="ln">{i + 1}</span>
+            <span className="pl">{planted ? '☠' : ''}</span>
             <span className="lt">{l}</span>
-            {planted && <span className="pl">☠ planted</span>}
           </div>
         );
       })}
