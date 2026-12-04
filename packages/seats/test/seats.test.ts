@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { z } from 'zod';
 import { scripted } from '@taiyi/llm';
+import type { TaskDispatch } from '@taiyi/protocol';
 import {
   SandboxError,
   StructuredOutputError,
@@ -15,6 +16,7 @@ import {
   normalizeWire,
   toolParameters,
   renderBoardForYin,
+  yangExecutePrompt,
   resolveInSandbox,
   respondStructured,
   runYangTool,
@@ -158,6 +160,69 @@ describe('yang tools', () => {
     expect(badTw.kind).toBe('continue');
     const tw = await runYangTool('report_tripwire', JSON.stringify({ tripwireId: 'w1', observation: 'need lodash' }), 'c3', ctx);
     expect(tw).toMatchObject({ kind: 'tripwire', report: { tripwireId: 'w1' } });
+  });
+});
+
+describe('read_file line numbers', () => {
+  it('are off by default and 1-based positions in the file when asked for, offset included', async () => {
+    const ws = tempRoot();
+    writeFileSync(join(ws, 't.txt'), 'alpha\nbeta\ngamma\ndelta');
+    const ctx = toolCtx(ws, { maxChars: 1000 });
+    const plain = await runYangTool('read_file', JSON.stringify({ path: 't.txt' }), 'c1', ctx);
+    expect(plain.kind === 'continue' && plain.content).toMatch(/^alpha\nbeta/);
+    await runYangTool('read_file', JSON.stringify({ path: 't.txt', lineNumbers: true }), 'c2', ctx);
+    expect(ctx.log[1]!.output).toBe('1: alpha\n2: beta\n3: gamma\n4: delta');
+    await runYangTool('read_file', JSON.stringify({ path: 't.txt', lineNumbers: true, offset: 2, limit: 1 }), 'c3', ctx);
+    expect(ctx.log[2]!.output).toBe('3: gamma');
+  });
+});
+
+describe('what the executor is told', () => {
+  const task: TaskDispatch = {
+    taskId: 'T1',
+    attempt: 2,
+    executor: 'yang',
+    goal: 'parse',
+    constraints: [],
+    criteria: [
+      { id: 'c1', description: 'cases', check: { kind: 'function_cases', module: 'p.ts', export: 'parse', timeoutMs: 30_000, cases: [{ args: ['1'], expected: 1 }, { args: ['x'], expected: null, throws: true }] } },
+      { id: 'c2', description: 'shape', check: { kind: 'json_schema', path: 'out.json', schema: { type: 'object', required: ['issues'], properties: { issues: { type: 'array' } } } } },
+    ],
+    fixtures: [],
+    advisories: [],
+    tripwires: [],
+    budget: { maxToolSteps: 5, timeoutMs: 1000 },
+    lesson: null,
+  };
+
+  it('a throws case reads "throws an error", not "→ null"', () => {
+    const text = yangExecutePrompt({ task, rulings: [] }).user;
+    expect(text).toContain('parse("x") → throws an error');
+    expect(text).not.toContain('parse("x") → null');
+  });
+
+  it('an open json_schema check shows the schema itself', () => {
+    expect(yangExecutePrompt({ task, rulings: [] }).user).toContain('Schema for c2 (out.json must conform):\n{"type":"object","required":["issues"]');
+  });
+
+  it('rulings from an earlier attempt and another lane are shown and say where they come from', () => {
+    const text = yangExecutePrompt({
+      task,
+      rulings: [
+        { taskId: 'T1', attempt: 1, round: 1, text: 'empty input returns []' },
+        { taskId: 'T1-yang', attempt: 1, round: 1, text: 'trim first' },
+        { taskId: 'T1', attempt: 2, round: 1, text: 'now' },
+      ],
+    }).user;
+    expect(text).toContain('- attempt 1, round 1: empty input returns []');
+    expect(text).toContain('- T1-yang attempt 1, round 1: trim first');
+    expect(text).toContain('- round 1: now');
+  });
+
+  it('the application context goes into the background block, apart from the request', () => {
+    const p = yangExecutePrompt({ task, rulings: [], context: 'Repository: a TypeScript monorepo.' });
+    expect(p.user.startsWith('Background for this run (from the application):\nRepository: a TypeScript monorepo.')).toBe(true);
+    expect(yangExecutePrompt({ task, rulings: [] }).user).not.toContain('Background for this run');
   });
 });
 

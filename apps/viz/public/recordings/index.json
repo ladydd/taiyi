@@ -18,7 +18,7 @@
     "blurb": "离线脚本演示完整的一圈：澄清、裁决、阳交付有 bug 的代码被手拦下、阳承认失败、带教训重派、阴自己的考题与裁决矛盾、阳质疑、阴修正考卷、同一次尝试重验通过。",
     "blurb_en": "Scripted walkthrough of every gate: clarify, ruling, a buggy delivery caught by the hand, retry with a lesson, then a wrong exam case challenged by yang and corrected by yin.",
     "file": "demo-challenge.jsonl",
-    "source": "0mx8pd4pc-dae12790",
+    "source": "0mx8rruqk-7e46f7b3",
     "events": 54
   },
   {
@@ -29,8 +29,8 @@
     "blurb": "阳只看到一个明题例子，于是照着它\"打表\"交卷。阴手里的暗卷阳从没见过，手一验就拦下；复核的阳只被告知没过的那一条；重派后按规则实现，明题和暗卷全部通过。",
     "blurb_en": "Yang sees one open example and hard-codes it. The sealed cases it never saw catch it; only the failing sealed check is disclosed for review; the retry implements the rule and passes both.",
     "file": "demo-sealed.jsonl",
-    "source": "0mx8pd6f9-1fdb7c2b",
-    "events": 42
+    "source": "0mx8rrwam-7d96ee85",
+    "events": 41
   },
   {
     "id": "demo-dual",
@@ -40,7 +40,7 @@
     "blurb": "同一张考卷，阳和阴各做一遍，验证之手按结果比较。",
     "blurb_en": "One exam, both seats solve it, the hand compares the results.",
     "file": "demo-dual.jsonl",
-    "source": "0mx8pd5om-e3813798",
+    "source": "0mx8rrvl3-64825c6e",
     "events": 32
   },
   {

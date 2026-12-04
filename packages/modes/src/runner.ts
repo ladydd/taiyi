@@ -45,7 +45,16 @@ export interface RunnerOptions<S> {
   models: SeatEnv['models'];
   /** Run directory: workspace/ (yang), workspace-yin/, verify/, tmp/ live here. */
   runDir: string;
+  /** Programs the executor may run with run_command. May be empty: an executor that only reads and writes files. */
   commands: readonly string[];
+  /**
+   * Programs the hand may run for command checks, and that yin's check menu offers. Defaults to
+   * `commands`. Separate so that an application can forbid the executor to run code while the
+   * verifier still runs its deterministic exam scripts.
+   */
+  verifyCommands?: readonly string[];
+  /** Background the application supplies for the whole run; shown to both seats, never part of the prompt. */
+  context?: string;
   toolOutputMaxChars?: number;
   commandTimeoutMs?: number;
   temperature?: Partial<Record<Seat, number>>;
@@ -148,6 +157,7 @@ export class Runner<S> {
         modeId: this.o.mode.id,
         config: this.o.configSnapshot ?? {},
         inputs: (this.o.inputs ?? []).map((f) => ({ path: f.path, bytes: Buffer.byteLength(f.content, 'utf8') })),
+        ...this.ctx(),
       },
     });
     this.workspaceFor('yang');
@@ -195,10 +205,36 @@ export class Runner<S> {
     return hit.payload;
   }
 
-  private rulingsOf(taskId: string, attempt: number): Ruling[] {
+  /** Rulings given during this attempt only: they number the dissent rounds of the attempt. */
+  private attemptRulingsOf(taskId: string, attempt: number): Ruling[] {
     return this.eventsOf('s.ruling', taskId)
       .filter((e) => e.payload.attempt === attempt)
       .map((e) => e.payload);
+  }
+
+  /** dual-execute: the lane a task's exam was copied from. */
+  private readonly laneOrigin = new Map<string, string>();
+
+  /**
+   * Every final ruling in force for a task, oldest first: those of earlier attempts, and for a lane
+   * those given on the lane its exam was copied from. A ruling clarifies the task; a retry or another
+   * executor on the same exam must not lose it.
+   */
+  private effectiveRulingsOf(taskId: string): Ruling[] {
+    const ids = new Set<string>([taskId]);
+    for (let t = this.laneOrigin.get(taskId); t && !ids.has(t); t = this.laneOrigin.get(t)) ids.add(t);
+    return this.o.log
+      .read()
+      .filter((e): e is TaiyiEvent<'s.ruling'> => e.kind === 's.ruling' && ids.has(e.payload.taskId))
+      .map((e) => e.payload);
+  }
+
+  private verifyCommands(): readonly string[] {
+    return this.o.verifyCommands ?? this.o.commands;
+  }
+
+  private ctx(): { context?: string } {
+    return this.o.context ? { context: this.o.context } : {};
   }
 
   /** The sealed part of a task's exam, with upheld amendments applied. Empty when yin sealed nothing. */
@@ -234,8 +270,11 @@ export class Runner<S> {
   /* ------------------------------- writing ------------------------------- */
 
   private emitDispatch(d: TaskDispatch, warnings: string[] = []): void {
-    // The exam is written into the executor's workspace for reading; verify re-materialises it anyway.
-    materializeFixtures(this.workspaceFor(d.executor), d.fixtures);
+    // Every attempt starts from the user's real inputs (an earlier attempt may have emptied or
+    // rewritten them), then the open exam files on top, for reading; verify re-materialises both anyway.
+    const ws = this.workspaceFor(d.executor);
+    materializeFixtures(ws, this.o.inputs ?? []);
+    materializeFixtures(ws, d.fixtures);
     this.emit({ kind: 's.task.dispatch', actor: 'yin', taskId: d.taskId, payload: d });
     if (warnings.length) this.emit({ kind: 'gate.lint', actor: 'verifier', taskId: d.taskId, payload: { taskId: d.taskId, warnings } });
   }
@@ -269,7 +308,7 @@ export class Runner<S> {
       case 'invoke':
         switch (a.purpose) {
           case 'yin.plan': {
-            const body = await yinPlan(env, { prompt, board: this.board(), commands: this.o.commands, examCheck });
+            const body = await yinPlan(env, { prompt, board: this.board(), commands: this.verifyCommands(), examCheck, ...this.ctx() });
             const taskId = a.taskId ?? this.nextTaskId();
             this.emitSealed(taskId, body.sealed);
             this.emitDispatch(newDispatch(taskId, body, this.taskBudget(), a.executor ?? 'yang'), lintExam(body).warnings);
@@ -278,9 +317,8 @@ export class Runner<S> {
           case 'yang.assess':
           case 'yin.assess': {
             const task = this.dispatchOf(a.taskId, a.attempt);
-            const rulings = this.rulingsOf(a.taskId, a.attempt);
-            const verdict = await assessTask(env, { task, rulings });
-            const round = rulings.length;
+            const verdict = await assessTask(env, { task, rulings: this.effectiveRulingsOf(a.taskId), ...this.ctx() });
+            const round = this.attemptRulingsOf(a.taskId, a.attempt).length;
             const actor = task.executor;
             this.emit({ kind: 'gate.assess', actor, taskId: a.taskId, payload: { taskId: a.taskId, attempt: a.attempt, round, verdict } });
             if (verdict.verdict !== 'accept') {
@@ -296,7 +334,7 @@ export class Runner<S> {
           case 'yin.rule': {
             const task = this.dispatchOf(a.taskId, a.attempt);
             const dissent = this.latestOf('s.dissent', a.taskId, a.attempt);
-            const r = await yinRule(env, { prompt, board: this.board(), task, dissent: dissent.payload });
+            const r = await yinRule(env, { prompt, board: this.board(), task, dissent: dissent.payload, ...this.ctx() });
             this.emit({ kind: 's.ruling', actor: 'yin', taskId: a.taskId, payload: { taskId: a.taskId, attempt: a.attempt, round: dissent.payload.round, text: r.text } });
             return;
           }
@@ -306,7 +344,8 @@ export class Runner<S> {
             const actor = task.executor;
             const out = await executeTask(env, {
               task,
-              rulings: this.rulingsOf(a.taskId, a.attempt),
+              rulings: this.effectiveRulingsOf(a.taskId),
+              ...this.ctx(),
               workspace: this.workspaceFor(task.executor),
               tmpDir: this.tmpDir,
               commands: this.o.commands,
@@ -330,7 +369,13 @@ export class Runner<S> {
             const hidden = new Set(sealed.filter((c) => !failed.has(c.id)).map((c) => c.id));
             const report = { ...full, results: full.results.filter((r) => !hidden.has(r.criterionId)) };
             const task = { ...this.dispatchOf(a.taskId, a.attempt), criteria: [...this.effectiveCriteria(a.taskId), ...disclosedCriteria] };
-            const verdict = await reviewFailure(env, { task, rulings: this.rulingsOf(a.taskId, a.attempt), report, disclosed: disclosedCriteria.map((c) => c.id) });
+            const verdict = await reviewFailure(env, {
+              task,
+              rulings: this.effectiveRulingsOf(a.taskId),
+              report,
+              disclosed: disclosedCriteria.map((c) => c.id),
+              ...this.ctx(),
+            });
             this.emit({ kind: 'gate.review', actor: task.executor, taskId: a.taskId, payload: { taskId: a.taskId, attempt: a.attempt, verdict } });
             if (verdict.verdict === 'challenge') {
               this.emit({
@@ -358,7 +403,7 @@ export class Runner<S> {
             const task = { ...this.dispatchOf(a.taskId, a.attempt), criteria };
             // a correction may fix the exam, never weaken it: checked by the gates, not by yin's judgement
             const amendCheck = (corrected: Criterion) => amendmentErrors(criterion, corrected, { criteria, fixtures: task.fixtures, sealed });
-            const r = await yinAdjudicate(env, { prompt, board: this.board(), task, challenge, criterion, amendCheck });
+            const r = await yinAdjudicate(env, { prompt, board: this.board(), task, challenge, criterion, amendCheck, ...this.ctx() });
             this.emit({
               kind: 's.amend',
               actor: 'yin',
@@ -368,12 +413,12 @@ export class Runner<S> {
             return;
           }
           case 'yin.replan': {
-            const decision = await yinReplan(env, { prompt, board: this.board(), allowed: a.allowed, redispatchable: a.redispatchable, examCheck });
+            const decision = await yinReplan(env, { prompt, board: this.board(), allowed: a.allowed, redispatchable: a.redispatchable, examCheck, ...this.ctx() });
             this.emit({ kind: 'yin.decision', actor: 'yin', payload: { decision } });
             return;
           }
           case 'yin.answer': {
-            const draft = await yinAnswer(env, { prompt, board: this.board() });
+            const draft = await yinAnswer(env, { prompt, board: this.board(), ...this.ctx() });
             this.emit({ kind: 'run.answer', actor: 'dojo', payload: deriveClaims(draft, this.board()) });
             return;
           }
@@ -392,7 +437,7 @@ export class Runner<S> {
           criteria: [...this.effectiveCriteria(a.taskId), ...this.sealedOf(a.taskId).criteria],
           fixtures: [...task.fixtures, ...this.sealedOf(a.taskId).fixtures],
           inputs: this.o.inputs ?? [],
-          commandAllowlist: this.o.commands,
+          commandAllowlist: this.verifyCommands(),
           spawner: this.spawner,
           signal: this.controller.signal,
         });
@@ -412,7 +457,9 @@ export class Runner<S> {
         return;
       }
       case 'lane':
-        // the other lane gets the same exam, sealed part included (recorded by the dojo, copied mechanically)
+        // the other lane gets the same exam, sealed part included (recorded by the dojo, copied
+        // mechanically), and the rulings already given on it
+        this.laneOrigin.set(a.taskId, a.fromTaskId);
         this.emitSealed(a.taskId, this.sealedOf(a.fromTaskId), 'dojo');
         this.emitDispatch(buildLane({ ...this.dispatchOf(a.fromTaskId, 1), criteria: this.effectiveCriteria(a.fromTaskId) }, a.taskId, a.executor));
         return;

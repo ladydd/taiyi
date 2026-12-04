@@ -144,33 +144,33 @@ async function structured<W, T>(env: SeatEnv, purpose: Purpose, prompt: Prompt, 
 
 export function yinPlan(
   env: SeatEnv,
-  input: { prompt: string; board: BoardView; commands: readonly string[]; examCheck?: ExamCheck },
+  input: { prompt: string; board: BoardView; commands: readonly string[]; examCheck?: ExamCheck; context?: string },
 ): Promise<TaskBody> {
   return structured(env, 'yin.plan', yinPlanPrompt(input), TaskBodyWire, (w) => finalizeTaskBodyChecked(w, input.examCheck));
 }
 
 export function yinAdjudicate(
   env: SeatEnv,
-  input: { prompt: string; board: BoardView; task: TaskDispatch; challenge: ExamChallenge; criterion: Criterion; amendCheck?: AmendCheck },
+  input: { prompt: string; board: BoardView; task: TaskDispatch; challenge: ExamChallenge; criterion: Criterion; amendCheck?: AmendCheck; context?: string },
 ): Promise<{ upheld: boolean; reason: string; criterion?: Criterion }> {
   return structured(env, 'yin.adjudicate', yinAdjudicatePrompt(input), AmendmentWire, (w) => finalizeAmendment(w, input.criterion, input.amendCheck));
 }
 
 const RulingWire = z.object({ text: z.string().min(1).describe('Your final ruling') });
-export function yinRule(env: SeatEnv, input: { prompt: string; board: BoardView; task: TaskDispatch; dissent: Dissent }): Promise<{ text: string }> {
+export function yinRule(env: SeatEnv, input: { prompt: string; board: BoardView; task: TaskDispatch; dissent: Dissent; context?: string }): Promise<{ text: string }> {
   return structured(env, 'yin.rule', yinRulePrompt(input), RulingWire, (w) => w);
 }
 
 export function yinReplan(
   env: SeatEnv,
-  input: { prompt: string; board: BoardView; allowed: readonly DecisionAction[]; redispatchable: readonly string[]; examCheck?: ExamCheck },
+  input: { prompt: string; board: BoardView; allowed: readonly DecisionAction[]; redispatchable: readonly string[]; examCheck?: ExamCheck; context?: string },
 ): Promise<YinDecision> {
   return structured(env, 'yin.replan', yinReplanPrompt(input), YinDecisionWire, (w) =>
     finalizeDecision(w, input.allowed, input.redispatchable, input.examCheck),
   );
 }
 
-export function yinAnswer(env: SeatEnv, input: { prompt: string; board: BoardView }): Promise<AnswerDraft> {
+export function yinAnswer(env: SeatEnv, input: { prompt: string; board: BoardView; context?: string }): Promise<AnswerDraft> {
   // AnswerDraft strips unknown keys: a "status" yin tries to set is dropped here.
   return structured(env, 'yin.answer', yinAnswerPrompt(input), AnswerDraft, (w) => AnswerDraft.parse(w));
 }
@@ -178,14 +178,14 @@ export function yinAnswer(env: SeatEnv, input: { prompt: string; board: BoardVie
 /* ------------------------------- yang ------------------------------ */
 
 /** The mouth: whoever executes the task assesses it first. */
-export function assessTask(env: SeatEnv, input: { task: TaskDispatch; rulings: readonly Ruling[] }): Promise<AssessVerdict> {
+export function assessTask(env: SeatEnv, input: { task: TaskDispatch; rulings: readonly Ruling[]; context?: string }): Promise<AssessVerdict> {
   return structured(env, assessPurpose(input.task.executor), yangAssessPrompt(input), AssessVerdict, (w) => w);
 }
 
 /** After a failed verification: accept the failure, or challenge one failing criterion of the exam. */
 export function reviewFailure(
   env: SeatEnv,
-  input: { task: TaskDispatch; rulings: readonly Ruling[]; report: VerifyReport; disclosed?: readonly string[] },
+  input: { task: TaskDispatch; rulings: readonly Ruling[]; report: VerifyReport; disclosed?: readonly string[]; context?: string },
 ): Promise<ReviewVerdict> {
   const failing = new Set(input.report.results.filter((r) => r.status === 'fail').map((r) => r.criterionId));
   return structured(env, 'yang.review', reviewPrompt(input), ReviewVerdict, (w) => {
@@ -212,6 +212,8 @@ export interface ExecuteInput {
   runProcess: ProcessRunner;
   maxChars: number;
   commandTimeoutMs: number;
+  /** Background the application supplies for the run. */
+  context?: string;
   /** Records tool calls/results as dojo events; `result` returns the evidence seq. */
   recorder: (instanceId: string) => ToolRecorder;
 }

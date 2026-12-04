@@ -33,6 +33,12 @@ export const TaiyiConfig = z.strictObject({
       commandTimeoutMs: z.number().int().min(1000).max(600_000).default(60_000),
     })
     .prefault({}),
+  /** The hand. Its programs default to yang.commands; set them apart to let the verifier run exam scripts an executor may not. */
+  verifier: z
+    .strictObject({
+      commands: z.array(z.string().regex(/^[A-Za-z0-9_.-]+$/)).optional(),
+    })
+    .prefault({}),
   server: z
     .strictObject({
       host: z.string().default('127.0.0.1'),
@@ -102,5 +108,10 @@ export function loadConfig(path: string): TaiyiConfig {
 export function configSnapshot(cfg: TaiyiConfig): Record<string, unknown> {
   const seat = (s: TaiyiConfig['seats']['yin']) =>
     s.provider === 'scripted' ? { provider: 'scripted' } : { provider: s.provider, baseUrl: s.baseUrl, model: s.model, apiKeyEnv: s.apiKeyEnv, temperature: s.temperature };
-  return { seats: { yin: seat(cfg.seats.yin), yang: seat(cfg.seats.yang) }, mode: cfg.mode, yang: cfg.yang };
+  return {
+    seats: { yin: seat(cfg.seats.yin), yang: seat(cfg.seats.yang) },
+    mode: cfg.mode,
+    yang: cfg.yang,
+    ...(cfg.verifier.commands ? { verifier: { commands: cfg.verifier.commands } } : {}),
+  };
 }

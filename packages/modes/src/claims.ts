@@ -87,6 +87,58 @@ export function deriveClaims(draft: AnswerDraft, board: Board): Answer {
   };
 }
 
+/** Did the run do what it was asked, by the hand's verdict alone? See runVerdict. */
+export interface RunVerdict {
+  verified: boolean;
+  /** the task whose output the application should use: the passing task, or the winning lane */
+  winningTaskId: string | null;
+  winningExecutor: Seat | null;
+  /** "taskId:criterionId" of every criterion that failed or errored in the attempts considered */
+  failedCriteria: string[];
+  /** a criterion of the considered tasks was corrected after a challenge */
+  amended: boolean;
+}
+
+const latestVerified = (t: BoardTask) => t.attempts[t.attempts.length - 1]?.verify;
+
+/** Passed, with at least one criterion actually checked and passed (an exam of only unverifiable criteria proves nothing). */
+const passedForReal = (t: BoardTask) => {
+  const v = latestVerified(t);
+  return v?.passed === true && v.results.some((r) => r.status === 'pass');
+};
+
+/**
+ * The skeleton's verdict on a run, for applications built on it. A pure function of the board:
+ * the run finished, and every task's latest attempt was verified and passed (in dual-execute: the
+ * winning lane's). It never looks at the answer's claims, so an answer with no claims, or claims that
+ * cite nothing, cannot make a run look verified. Only the latest attempt counts: an earlier pass that a
+ * retry replaced is not the result.
+ */
+export function runVerdict(board: Board): RunVerdict {
+  const failedOf = (tasks: readonly BoardTask[]) =>
+    tasks.flatMap((t) => (latestVerified(t)?.results ?? []).filter((r) => r.status === 'fail' || r.status === 'error').map((r) => `${t.taskId}:${r.criterionId}`));
+  const none = (tasks: readonly BoardTask[]): RunVerdict => ({
+    verified: false,
+    winningTaskId: null,
+    winningExecutor: null,
+    failedCriteria: failedOf(tasks),
+    amended: tasks.some((t) => t.amended.length > 0),
+  });
+  if (board.status !== 'finished') return none(board.tasks);
+
+  if (board.comparison) {
+    const lanes = board.comparison.lanes.map((l) => board.tasks.find((t) => t.taskId === l.taskId)).filter((t): t is BoardTask => !!t);
+    // the winner by the comparison; on a tie, any lane that passed outright
+    const winner = board.comparison.winner ? lanes.find((t) => t.taskId === board.comparison!.winner) : lanes.find(passedForReal);
+    if (!winner || !passedForReal(winner)) return none(lanes);
+    return { verified: true, winningTaskId: winner.taskId, winningExecutor: winner.executor, failedCriteria: [], amended: winner.amended.length > 0 };
+  }
+
+  const last = board.tasks[board.tasks.length - 1];
+  if (!last || !board.tasks.every(passedForReal)) return none(board.tasks);
+  return { verified: true, winningTaskId: last.taskId, winningExecutor: last.executor, failedCriteria: [], amended: board.tasks.some((t) => t.amended.length > 0) };
+}
+
 /** dual-execute: compare lanes by their latest verification. Deterministic. */
 export function compareLanes(board: Board, taskIds: readonly string[]): Comparison {
   const lanes = taskIds.map((id) => {

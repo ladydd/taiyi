@@ -63,11 +63,13 @@ export function YinPanel({ board, visible, yinView, onToggleView }: { board: Boa
                     const res = latest?.verify?.results.find((x) => x.criterionId === c.id);
                     return (
                       <div className={`criterion ${res?.status ?? 'pending'}`} key={c.id} title={res?.message}>
-                        <span className="mark">{mark(res?.status)}</span>
-                        <span className="cid">{c.id}</span>
-                        <span className="ckind">{checkLabel(c.check.kind)}</span>
+                        <span className="cmeta">
+                          <span className="mark">{mark(res?.status)}</span>
+                          <span className="cid">{c.id}</span>
+                          <span className="ckind">{checkLabel(c.check.kind)}</span>
+                          {t.amended.includes(c.id) && <span className="tag amber">修正过 amended</span>}
+                        </span>
                         <span className="cdesc">{c.description}</span>
-                        {t.amended.includes(c.id) && <span className="tag amber">修正过 amended</span>}
                       </div>
                     );
                   })}
@@ -75,11 +77,14 @@ export function YinPanel({ board, visible, yinView, onToggleView }: { board: Boa
                     const res = latest?.verify?.results.find((x) => x.criterionId === c.id);
                     return (
                       <div className={`criterion sealed ${res?.status ?? 'pending'}`} key={c.id} title={res?.message}>
-                        <span className="mark">{mark(res?.status)}</span>
-                        <span className="cid">{c.id}</span>
-                        <span className="ckind">{checkLabel(c.check.kind)}</span>
+                        <span className="cmeta">
+                          <span className="mark">{mark(res?.status)}</span>
+                          <span className="cid">{c.id}</span>
+                          <span className="ckind">{checkLabel(c.check.kind)}</span>
+                          <span className="tag sealed">🔒 暗卷 sealed</span>
+                          {t.amended.includes(c.id) && <span className="tag amber">修正过 amended</span>}
+                        </span>
                         <span className="cdesc">{c.description}</span>
-                        <span className="tag sealed">🔒 暗卷 sealed</span>
                       </div>
                     );
                   })}

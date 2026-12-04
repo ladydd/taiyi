@@ -3,6 +3,7 @@
 // Every line is validated with the protocol; absolute paths are scrubbed; anything that looks like an
 // API key aborts the export.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { hostname, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { parseEvent } from '../../../packages/protocol/src/index.ts';
 
@@ -60,13 +61,27 @@ const keyFile = join(ROOT, 'reference', 'gemini.txt');
 const realKey = existsSync(keyFile) ? /x-goog-api-key\s*:\s*([A-Za-z0-9_.\-]{20,})/i.exec(readFileSync(keyFile, 'utf8'))?.[1] : undefined;
 const KEYLIKE = [/AIza[0-9A-Za-z_-]{30,}/, /\bAQ\.[A-Za-z0-9_-]{30,}/, /\bsk-[A-Za-z0-9]{20,}/, /Bearer\s+[A-Za-z0-9._-]{20,}/];
 
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Names that identify this machine or its user. Very short ones are skipped: replacing them would mangle ordinary text. */
+const IDENTITY = [
+  [userInfo().username, '<user>'],
+  [hostname(), '<host>'],
+  [process.env.COMPUTERNAME, '<host>'],
+  [process.env.USERDOMAIN, '<host>'],
+]
+  .filter(([name]) => typeof name === 'string' && name.length >= 3 && name.toLowerCase() !== 'sandbox')
+  .map(([name, tag]) => [new RegExp(`(?<![A-Za-z0-9])${escapeRe(name)}(?![A-Za-z0-9])`, 'gi'), tag]);
+
 function scrub(value) {
   if (typeof value === 'string') {
-    return value
+    let s = value
       .replaceAll(ROOT, '<repo>')
       .replaceAll(ROOT.replaceAll('\\', '/'), '<repo>')
       .replace(/[A-Za-z]:[\\/]+Users[\\/]+[^\\/"'\s]+/g, '<home>')
+      .replace(/(^|[^A-Za-z0-9<])[\\/]+Users[\\/]+[^\\/"'\s]+/g, '$1<home>')
       .replace(/\/(home|Users)\/[^/"'\s]+/g, '<home>');
+    for (const [re, tag] of IDENTITY) s = s.replace(re, tag);
+    return s;
   }
   if (Array.isArray(value)) return value.map(scrub);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrub(v)]));
@@ -88,6 +103,9 @@ for (const s of SELECTION) {
     const text = JSON.stringify(ev);
     if ((realKey && text.includes(realKey)) || KEYLIKE.some((re) => re.test(text))) {
       throw new Error(`${runId} line ${i + 1} looks like it contains an API key; refusing to export`);
+    }
+    if (IDENTITY.some(([re]) => new RegExp(re.source, 'i').test(text))) {
+      throw new Error(`${runId} line ${i + 1} still names this user or machine after scrubbing; refusing to export`);
     }
     return text;
   });

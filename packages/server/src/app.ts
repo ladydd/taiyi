@@ -18,6 +18,8 @@ const StartRun = z.strictObject({
     .optional(),
 });
 
+const HEARTBEAT_MS = 15_000;
+
 export function createApp(manager: RunManager): Hono {
   const app = new Hono();
   app.use('*', cors({ origin: manager.cfg.server.corsOrigins, allowMethods: ['GET', 'POST'] }));
@@ -81,10 +83,13 @@ export function createApp(manager: RunManager): Hono {
         while (!closed) {
           if (queue.length === 0) {
             if (alreadyOver()) break;
+            let heartbeat: ReturnType<typeof setTimeout> | undefined;
             await new Promise<void>((r) => {
               wake = r;
-              setTimeout(r, 15_000); // heartbeat interval
+              heartbeat = setTimeout(r, HEARTBEAT_MS);
             });
+            // woken early by an event or a closed connection: drop the pending heartbeat timer
+            clearTimeout(heartbeat);
             wake = undefined;
             if (queue.length === 0 && !closed) await stream.writeSSE({ event: 'ping', data: '{}' });
             continue;

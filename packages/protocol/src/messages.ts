@@ -43,8 +43,11 @@ export const TaskBody = z
       seen.add(c.id);
     });
     const files = new Set(body.fixtures.map((f) => f.path));
+    const sealedFiles = new Set<string>();
     body.sealed.fixtures.forEach((f, i) => {
       if (files.has(f.path)) ctx.addIssue({ code: 'custom', path: ['sealed', 'fixtures', i, 'path'], message: `fixture path "${f.path}" is used by both an open and a sealed fixture` });
+      else if (sealedFiles.has(f.path)) ctx.addIssue({ code: 'custom', path: ['sealed', 'fixtures', i, 'path'], message: `duplicate sealed fixture path "${f.path}"` });
+      sealedFiles.add(f.path);
     });
     const tw = new Set<string>();
     body.tripwires.forEach((t, i) => {

@@ -115,11 +115,13 @@ tests against the deployed site.
 | Retries cannot move the goalposts | A redispatch is built mechanically from the previous dispatch; criteria are copied unchanged |
 | Claim status comes from evidence | `deriveClaims` computes it from verify reports; any status field yin writes is stripped |
 | Every run ends, exactly once | The mode is a pure state machine with budgets; a property test drives it with arbitrary seat behaviour |
-| Secrets stay out | Config holds only env-var *names*; key-like fields are rejected; child processes get a minimal env |
+| Secrets stay out | Config holds only env-var *names*; key-like fields are rejected; child processes get a minimal env. On Windows the user, domain and machine names in that env are overwritten with `sandbox` (a red-team test checks `process.env` in a child), and the recording export refuses any line that still names this user or machine |
 | The code under test cannot forge its own verdict | `function_cases` sends the harness only the arguments; expected values and the comparison stay in the parent process. The result line carries a one-time nonce the module cannot read. Red-team tests: forged result line, rewritten stdout, patched `isDeepStrictEqual`, patched `JSON` |
 | The executor cannot rewrite what the exam checks against | Verify restores the user's input files and the fixtures in its copy, replacing read-only files; the copy contains no symlinks |
 | The executor cannot study the deciding checks | Sealed checks and files are recorded before the dispatch, never put in the executor's prompt or workspace, and laid out only in the verify copy; a sentinel test asserts no executor request contains them |
-| A corrected exam cannot be weaker | An upheld challenge must keep the same file / program / function, keep every case, not swap a fixture script for inline code, and the whole exam must still pass the lint (`amendmentErrors`) |
+| A corrected exam cannot be weaker | An upheld challenge must keep the same file / program / function, keep every case, keep running the same exam script, not swap it for inline code, and the whole exam must still pass the lint (`amendmentErrors`) |
+| A sealed check stays sealed | The lint lets open checks run only open fixtures and sealed checks only sealed ones, so a sealed script is never written into the executor's workspace; `node` with neither a script nor inline code (`node -v`) is refused |
+| A retry starts from the user's real data | Every dispatch rewrites the input files into the executor's workspace before the work starts (E2E-12) |
 
 ## Quick start
 
@@ -128,7 +130,7 @@ Requirements: Node 22.6+ (24+ recommended; developed on 26) and pnpm. On Node 22
 
 ```bash
 pnpm install
-pnpm test            # 156 tests: unit, property-based (fast-check), red-team and end-to-end
+pnpm test            # 181 tests: unit, property-based (fast-check), red-team and end-to-end
 pnpm test:e2e        # 43 browser tests of the replay site (Playwright; uses the installed Edge on Windows)
 pnpm demo            # offline walkthrough, no API key needed
 pnpm demo --mode dual
@@ -225,6 +227,23 @@ server    config, HTTP + SSE, CLI                                       → prot
 The check menu: `file_exists`, `file_matches`, `json_schema`, `command` (allow-listed, exit code),
 `function_cases` (import a .ts/.js module and deep-compare return values, or require a throw), and
 `unverifiable`.
+
+### Building an application on the skeleton
+
+Everything below is optional and defaults to the behaviour above.
+
+- `RunManager.start(prompt, { budgets, modeInstance, commands, verifyCommands, context, inputs })`
+  returns `{ runId, done, log, runDir, workspaceFor(seat) }`.
+- `commands: []` keeps the executor from running any program, while `verifyCommands: ['node']`
+  (config: `verifier.commands`) still lets the hand run its exam scripts. Yin's check menu offers
+  the verifier's programs.
+- `context` is background for both seats. It is recorded in `run.started` next to the prompt, never
+  inside it.
+- `runVerdict(board)` from `@taiyi/modes` says whether the run did what it was asked, from
+  verification results only: the run finished, and every task's latest attempt passed (in
+  dual-execute, the winning lane's). It does not read the answer's claims, so an answer with no
+  claims cannot make a run look verified. It names the task whose workspace holds the result.
+- yang's `read_file` takes `lineNumbers: true` for tasks that cite lines.
 
 ## Known limitations
 

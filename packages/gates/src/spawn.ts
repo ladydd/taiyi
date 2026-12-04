@@ -70,6 +70,14 @@ export function minimalEnv(tmpDir: string): NodeJS.ProcessEnv {
     const sysRoot = process.env.SystemRoot ?? 'C:\\Windows';
     env.SystemRoot = sysRoot;
     env.PATH = [nodeDir, join(sysRoot, 'System32')].join(delimiter);
+    // Windows fills in identity variables a child is started without, so they are set explicitly:
+    // code the executor wrote must not learn the host's user name, domain or machine name.
+    env.USERNAME = 'sandbox';
+    env.USERDOMAIN = 'sandbox';
+    env.COMPUTERNAME = 'sandbox';
+    env.USERPROFILE = tmpDir;
+    env.HOMEPATH = '';
+    env.LOGONSERVER = '';
   } else {
     env.PATH = [nodeDir, '/usr/bin', '/bin'].join(delimiter);
   }

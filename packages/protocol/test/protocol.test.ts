@@ -38,6 +38,14 @@ describe('S-line catalog', () => {
 });
 
 describe('TaskBody', () => {
+  it('rejects duplicate sealed fixture paths, like duplicate open ones', () => {
+    const f = { path: 'exam/check.mjs', content: '' };
+    const r = TaskBody.safeParse({ ...body, sealed: { criteria: [], fixtures: [f, f] } });
+    expect(r.success).toBe(false);
+    expect(JSON.stringify(r.error?.issues)).toContain('duplicate sealed fixture path');
+    expect(TaskBody.safeParse({ ...body, sealed: { criteria: [], fixtures: [f] } }).success).toBe(true);
+  });
+
   it('accepts a valid body and applies defaults', () => {
     const t = TaskBody.parse(body);
     expect(t.constraints).toEqual([]);

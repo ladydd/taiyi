@@ -1,9 +1,9 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Criterion, type Fixture } from '@taiyi/protocol';
-import { verify } from '../src/index';
+import { nodeSpawner, verify } from '../src/index';
 
 /*
  * Red team: the executor controls the workspace and the code under test. Each case is an attack a
@@ -85,6 +85,32 @@ describe('red team: the code under test attacks the function_cases harness', () 
     const bad = await verifyModule(`export function slugify(t) { return t.length; }`);
     expect(bad.results[0]!.status).toBe('fail');
     expect(bad.results[0]!.message).toMatch(/case 1 .*returned 12/);
+  });
+});
+
+describe('red team: a child process learns nothing about the host', () => {
+  it('process.env names neither the user nor the machine, and holds no API key', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'taiyi-redteam-'));
+    dirs.push(root);
+    const tmp = join(root, 'tmp');
+    mkdirSync(tmp);
+    process.env.TAIYI_TEST_SECRET_KEY = 'sk-never-in-a-child';
+    try {
+      const r = await nodeSpawner({ cmd: 'node', args: ['-e', 'console.log(JSON.stringify(process.env))'], cwd: root, timeoutMs: 20_000, tmpDir: tmp });
+      expect(r.exitCode).toBe(0);
+      const env = JSON.parse(r.stdout) as Record<string, string>;
+      // TEMP/TMP/USERPROFILE point at the sandbox's own tmp dir, which may itself sit under the home folder
+      const text = JSON.stringify(Object.entries(env).filter(([, v]) => v !== tmp)).toLowerCase();
+      const user = userInfo().username.toLowerCase();
+      if (user !== 'sandbox') expect(text).not.toContain(user);
+      expect(text).not.toContain(hostname().toLowerCase());
+      expect(text).not.toContain('sk-never-in-a-child');
+      if (process.platform === 'win32') {
+        expect(env).toMatchObject({ USERNAME: 'sandbox', USERDOMAIN: 'sandbox', COMPUTERNAME: 'sandbox', USERPROFILE: tmp });
+      }
+    } finally {
+      delete process.env.TAIYI_TEST_SECRET_KEY;
+    }
   });
 });
 

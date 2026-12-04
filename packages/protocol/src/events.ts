@@ -29,6 +29,8 @@ export const PAYLOADS = {
     config: z.record(z.string(), z.unknown()),
     /** user-provided input files placed in the executor's workspace: names and sizes only, never content */
     inputs: z.array(z.object({ path: RelPath, bytes: z.number().int().nonnegative() })).default([]),
+    /** background the application supplied for the run; kept apart from the user's prompt */
+    context: z.string().max(50_000).optional(),
   }),
   'seat.invoked': z.object({ seat: Seat, purpose: Purpose, model: z.string(), instanceId: z.string() }),
   'seat.disposed': z.object({

@@ -36,6 +36,15 @@ describe('amendmentErrors: an upheld challenge may correct the exam, never weake
     expect(amendmentErrors(script, noop, task).join(' ')).toMatch(/inline code/);
   });
 
+  it('dropping the exam script for node -v or no arguments is refused', () => {
+    for (const args of [['-v'], [], ['--version']]) {
+      const errs = amendmentErrors(script, c('c3', { kind: 'command', command: 'node', args }), task).join(' ');
+      expect(errs, args.join(' ')).toMatch(/must still run the exam script check\.mjs/);
+    }
+    // fixing other arguments while keeping the script is fine
+    expect(amendmentErrors(script, c('c3', { kind: 'command', command: 'node', args: ['check.mjs', 'out.json'] }), task)).toEqual([]);
+  });
+
   it('running a script the executor wrote instead of the fixture is refused (the lint applies)', () => {
     const theirs = c('c3', { kind: 'command', command: 'node', args: ['src/my-check.mjs'] });
     expect(amendmentErrors(script, theirs, task).join(' ')).toMatch(/not a fixture/);
@@ -88,6 +97,31 @@ describe('lintExam', () => {
   it('accepts a command whose script is a fixture, or an inline -e script', () => {
     expect(lint([c('c1', { kind: 'command', command: 'node', args: ['./tests/exam.mjs'] })], [{ path: 'tests/exam.mjs', content: '' }]).errors).toEqual([]);
     expect(lint([c('c1', { kind: 'command', command: 'node', args: ['-e', "import('./a.js')"] })]).errors).toEqual([]);
+  });
+
+  it('refuses node with no script and no inline code: node -v, node --version, bare node', () => {
+    for (const args of [['-v'], ['--version'], []]) {
+      expect(lint([c('c1', { kind: 'command', command: 'node', args })]).errors.join(' '), args.join(' ')).toMatch(/without a script or inline code/);
+    }
+  });
+
+  it('keeps open and sealed fixtures apart', () => {
+    const open = c('c1', { kind: 'function_cases', module: 'a.js', export: 'f', cases: [{ args: [1], expected: 1 }, { args: [2], expected: 2 }] });
+    const sealedRunsOpen = c('s1', { kind: 'command', command: 'node', args: ['exam/check.mjs'] });
+    const r1 = lintExam({ criteria: [open], fixtures: [{ path: 'exam/check.mjs', content: '' }], sealed: { criteria: [sealedRunsOpen], fixtures: [] } });
+    expect(r1.errors.join(' ')).toMatch(/sealed criterion s1 runs "exam\/check\.mjs", an open fixture/);
+    const openRunsSealed = c('c2', { kind: 'command', command: 'node', args: ['exam/hidden.mjs'] });
+    const r2 = lintExam({ criteria: [open, openRunsSealed], fixtures: [], sealed: { criteria: [], fixtures: [{ path: 'exam/hidden.mjs', content: '' }] } });
+    expect(r2.errors.join(' ')).toMatch(/open criterion c2 runs "exam\/hidden\.mjs", a sealed fixture/);
+    const ok = lintExam({ criteria: [open], fixtures: [], sealed: { criteria: [sealedRunsOpen], fixtures: [{ path: 'exam/check.mjs', content: '' }] } });
+    expect(ok.errors).toEqual([]);
+  });
+
+  it('counts open and sealed cases of the same function together (demo --sealed: 1 open + 4 sealed)', () => {
+    const fn = (id: string, n: number) =>
+      c(id, { kind: 'function_cases', module: 'src/slugify.ts', export: 'slugify', cases: Array.from({ length: n }, (_, i) => ({ args: [`${id}-${i}`], expected: i })) });
+    expect(lintExam({ criteria: [fn('c1', 1)], fixtures: [], sealed: { criteria: [fn('s1', 4)], fixtures: [] } }).warnings).toEqual([]);
+    expect(lintExam({ criteria: [fn('c1', 1)], fixtures: [] }).warnings.join(' ')).toMatch(/only 1 case/);
   });
 
   it('warns about a single function case', () => {

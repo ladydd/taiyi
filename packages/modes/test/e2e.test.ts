@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { JsonlEventLog, loadRun, projectBoard } from '@taiyi/dojo';
 import { scripted, type Script, type ScriptedModel } from '@taiyi/llm';
 import { isSLine, type TaiyiEvent } from '@taiyi/protocol';
-import { DEFAULT_BUDGETS, Runner, dispatchExecute, type Budgets } from '../src/index';
+import { DEFAULT_BUDGETS, Runner, dispatchExecute, dualExecute, type Budgets } from '../src/index';
 import { SLUGIFY_BUGGY, SLUGIFY_TASK, evidenceSoFar, slugifyScript } from './fixtures/slugify';
 
 /** An existence check on a non-code artifact (the exam lint refuses existence-only checks on code). */
@@ -103,6 +103,160 @@ describe('E2E-1 slugify: the full yin-yang walkthrough', () => {
     expect(secondAttemptFirstCall.messages).toHaveLength(2); // system + task, nothing inherited
     expect(JSON.stringify(secondAttemptFirstCall.messages)).not.toContain(SLUGIFY_BUGGY.slice(0, 40));
     expect(JSON.stringify(secondAttemptFirstCall.messages)).toContain('连续的分隔符要合并成一个');
+  });
+
+  it('a final ruling from attempt 1 stays in force on attempt 2', async () => {
+    const h = harness(slugifyScript());
+    await h.runner.run();
+    const ruling = h.log.read().find((e): e is TaiyiEvent<'s.ruling'> => e.kind === 's.ruling')!;
+    expect(ruling.payload.attempt).toBe(1);
+    const assess2 = h.yang.requests.filter((r) => r.tag === 'yang:yang.assess')[1]!;
+    const execute2 = h.yang.requests.filter((r) => r.tag === 'yang:yang.execute')[2]!;
+    for (const req of [assess2, execute2]) expect(JSON.stringify(req.messages)).toContain(`attempt 1, round 1: ${ruling.payload.text}`);
+    // the round numbering of attempt 2 starts afresh: it had no dissent of its own
+    const assessed = h.log.read().filter((e): e is TaiyiEvent<'gate.assess'> => e.kind === 'gate.assess');
+    expect(assessed.map((e) => [e.payload.attempt, e.payload.round])).toEqual([[1, 0], [2, 0]]);
+  });
+});
+
+describe('E2E-12 a retry starts from the real inputs', () => {
+  it('attempt 1 empties the input file; attempt 2 finds it restored', async () => {
+    const respond = (args: unknown) => ({ toolCalls: [{ name: 'respond', arguments: args }] });
+    const INPUT = 'rating=5\nrating=4\n';
+    const script: Script = {
+      'yin:yin.plan': [respond({ goal: 'summarise reviews.txt into out.txt', criteria: [OUT_EXISTS('out.txt')] })],
+      'yang:yang.assess': [respond({ verdict: 'accept' }), respond({ verdict: 'accept' })],
+      'yang:yang.execute': [
+        { toolCalls: [{ name: 'write_file', arguments: { path: 'reviews.txt', content: '' } }] },
+        { toolCalls: [{ name: 'deliver', arguments: { summary: 'nothing to summarise' } }] },
+        { toolCalls: [{ name: 'read_file', arguments: { path: 'reviews.txt' } }] },
+        { toolCalls: [{ name: 'write_file', arguments: { path: 'out.txt', content: '2 reviews' } }] },
+        { toolCalls: [{ name: 'deliver', arguments: { summary: 'summarised' } }] },
+      ],
+      'yin:yin.replan': [respond({ action: 'redispatch', taskId: 'T1', lesson: 'write out.txt' }), respond({ action: 'finish' })],
+      'yin:yin.answer': [respond({ text: 'ok', claims: [{ text: 'out exists', criterionIds: ['c1'] }] })],
+    };
+    const runDir = mkdtempSync(join(tmpdir(), 'taiyi-e2e-'));
+    dirs.push(runDir);
+    const log = new JsonlEventLog(runDir, 'run-restore');
+    const runner = new Runner({
+      prompt: 'summarise the reviews',
+      log,
+      mode: dispatchExecute({ ...DEFAULT_BUDGETS, maxChallenges: 0 }),
+      models: { yin: scripted(script), yang: scripted(script) },
+      runDir,
+      commands: ['node'],
+      inputs: [{ path: 'reviews.txt', content: INPUT }],
+    });
+    const board = await runner.run();
+    expect(board.tasks[0]!.attempts[1]!.verify!.passed).toBe(true);
+    const reads = log.read().filter((e): e is TaiyiEvent<'yang.tool.result'> => e.kind === 'yang.tool.result' && e.payload.tool === 'read_file');
+    expect(reads).toHaveLength(1);
+    expect(reads[0]!.payload.output).toBe(INPUT);
+  });
+});
+
+describe('E2E-13 dual-execute: both lanes work under the same rulings', () => {
+  it('the second lane sees the ruling given to the first on the same exam', async () => {
+    const respond = (args: unknown) => ({ toolCalls: [{ name: 'respond', arguments: args }] });
+    const RULING = 'RULING-7c1: write plain UTF-8 without a BOM';
+    const writeOut = { toolCalls: [{ name: 'write_file', arguments: { path: 'out.txt', content: 'ok' } }] };
+    const done = { toolCalls: [{ name: 'deliver', arguments: { summary: 'done' } }] };
+    const script: Script = {
+      'yin:yin.plan': [respond({ goal: 'write out.txt', criteria: [OUT_EXISTS('out.txt')] })],
+      'yang:yang.assess': [respond({ verdict: 'clarify', reason: 'which encoding?' })],
+      'yin:yin.rule': [respond({ text: RULING })],
+      'yang:yang.execute': [writeOut, done],
+      'yin:yin.assess': [respond({ verdict: 'accept' })],
+      'yin:yin.execute': [writeOut, done],
+      'yin:yin.answer': [respond({ text: 'both wrote it', claims: [{ text: 'out exists', criterionIds: ['c1'] }] })],
+    };
+    const runDir = mkdtempSync(join(tmpdir(), 'taiyi-e2e-'));
+    dirs.push(runDir);
+    const yin = scripted(script, 'scripted-yin');
+    const runner = new Runner({
+      prompt: 'write out.txt',
+      log: new JsonlEventLog(runDir, 'run-dual-ruling'),
+      mode: dualExecute(DEFAULT_BUDGETS),
+      models: { yin, yang: scripted(script, 'scripted-yang') },
+      runDir,
+      commands: ['node'],
+    });
+    const board = await runner.run();
+    expect(board.status).toBe('finished');
+    for (const tag of ['yin:yin.assess', 'yin:yin.execute']) {
+      const req = yin.requests.find((r) => r.tag === tag)!;
+      expect(JSON.stringify(req.messages), tag).toContain(`T1-yang attempt 1, round 1: ${RULING}`);
+    }
+  });
+});
+
+describe('E2E-14 an application that forbids the executor to run code', () => {
+  it('commands: [] keeps run_command shut while the verifier still runs its exam script; the context reaches both seats, not the prompt', async () => {
+    const respond = (args: unknown) => ({ toolCalls: [{ name: 'respond', arguments: args }] });
+    const CONTEXT = 'CONTEXT-4b2: the files are customer support tickets.';
+    const script: Script = {
+      'yin:yin.plan': [
+        respond({
+          goal: 'write out.txt containing ok',
+          criteria: [{ id: 'c1', description: 'out.txt says ok', check: { kind: 'command', command: 'node', args: ['exam/check.mjs'] } }],
+          sealed: { fixtures: [{ path: 'exam/check.mjs', content: "import { readFileSync } from 'node:fs'; process.exit(readFileSync('out.txt', 'utf8') === 'ok' ? 0 : 1);" }] },
+        }),
+        respond({
+          goal: 'write out.txt containing ok',
+          criteria: [{ id: 'c0', description: 'out.txt exists', check: { kind: 'file_exists', path: 'out.txt' } }],
+          sealed: {
+            criteria: [{ id: 's1', description: 'out.txt says ok', check: { kind: 'command', command: 'node', args: ['exam/check.mjs'] } }],
+            fixtures: [{ path: 'exam/check.mjs', content: "import { readFileSync } from 'node:fs'; process.exit(readFileSync('out.txt', 'utf8') === 'ok' ? 0 : 1);" }],
+          },
+        }),
+      ],
+      'yang:yang.assess': [respond({ verdict: 'accept' })],
+      'yang:yang.execute': [
+        { toolCalls: [{ name: 'run_command', arguments: { command: 'node', args: ['-e', 'console.log(1)'] } }] },
+        { toolCalls: [{ name: 'write_file', arguments: { path: 'out.txt', content: 'ok' } }] },
+        { toolCalls: [{ name: 'deliver', arguments: { summary: 'done' } }] },
+      ],
+      'yin:yin.replan': [respond({ action: 'finish' })],
+      'yin:yin.answer': [respond({ text: 'ok', claims: [{ text: 'out.txt says ok', criterionIds: ['c0', 's1'] }] })],
+    };
+    const runDir = mkdtempSync(join(tmpdir(), 'taiyi-e2e-'));
+    dirs.push(runDir);
+    const yin = scripted(script, 'scripted-yin');
+    const yang = scripted(script, 'scripted-yang');
+    const log = new JsonlEventLog(runDir, 'run-readonly');
+    const runner = new Runner({
+      prompt: 'say ok',
+      log,
+      mode: dispatchExecute({ ...DEFAULT_BUDGETS, maxChallenges: 0 }),
+      models: { yin, yang },
+      runDir,
+      commands: [],
+      verifyCommands: ['node'],
+      context: CONTEXT,
+    });
+    const board = await runner.run();
+    const events = log.read();
+
+    // the first exam was refused: an open check may not run a sealed script
+    const plans = yin.requests.filter((r) => r.tag === 'yin:yin.plan');
+    expect(JSON.stringify(plans[1]!.messages)).toContain('a sealed fixture the executor never sees');
+    // yin's menu offers the verifier's programs; yang's tools offer none
+    expect(JSON.stringify(plans[0]!.messages)).toContain('Allowed programs: node');
+    const exec = yang.requests.find((r) => r.tag === 'yang:yang.execute')!;
+    expect(JSON.stringify(exec.tools)).toContain('Allowed: none');
+    const refused = events.find((e): e is TaiyiEvent<'yang.tool.result'> => e.kind === 'yang.tool.result' && e.payload.tool === 'run_command')!;
+    expect(refused.payload.ok).toBe(false);
+    expect(refused.payload.output).toMatch(/not allowed/);
+    // the hand still ran the sealed exam script
+    expect(board.tasks[0]!.attempts[0]!.verify!.results.map((r) => [r.criterionId, r.status])).toEqual([['c0', 'pass'], ['s1', 'pass']]);
+
+    // the context: recorded apart from the prompt, seen by both seats
+    const started = events[0] as TaiyiEvent<'run.started'>;
+    expect(started.payload.prompt).toBe('say ok');
+    expect(started.payload.context).toBe(CONTEXT);
+    expect(yinSaw(yin)).toContain(CONTEXT);
+    expect(JSON.stringify(exec.messages)).toContain(CONTEXT);
   });
 });
 

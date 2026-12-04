@@ -38,6 +38,9 @@ const norm = (p: string) => p.replace(/\\/g, '/').replace(/^\.\//, '');
 
 const INLINE_CODE = ['-e', '--eval', '-p', '--print'];
 
+/** The script a command runs: its first argument that looks like a file. */
+const scriptArg = (args: readonly string[]) => args.find((a) => LOOKS_LIKE_FILE.test(a));
+
 /**
  * An upheld challenge may correct a criterion, never weaken it. The correction keeps what is being
  * checked (same file, same program, same module and export), keeps at least as many cases, does not
@@ -58,6 +61,12 @@ export function amendmentErrors(original: Criterion, corrected: Criterion, task:
     const inlineBefore = a.args.some((x) => INLINE_CODE.includes(x));
     const inlineAfter = b.args.some((x) => INLINE_CODE.includes(x));
     if (inlineAfter && !inlineBefore) errors.push('the correction may not replace the exam script with inline code (-e/--eval/-p/--print)');
+    // a correction may fix the arguments, not drop the exam script (e.g. for -v or nothing at all)
+    const fixtures = new Set([...task.fixtures, ...(task.sealed?.fixtures ?? [])].map((f) => norm(f.path)));
+    const script = scriptArg(a.args);
+    if (script && fixtures.has(norm(script)) && !b.args.some((x) => norm(x) === norm(script))) {
+      errors.push(`the corrected criterion must still run the exam script ${script}`);
+    }
   }
   if (a.kind === 'function_cases' && b.kind === 'function_cases') {
     if (norm(a.module) !== norm(b.module) || a.export !== b.export) errors.push(`the corrected criterion must test the same function (${a.module}#${a.export})`);
@@ -119,19 +128,50 @@ export function lintExam(task: ExamParts): LintResult {
     );
   }
 
-  for (const { id, check } of checks) {
-    if (check.kind === 'command') {
-      if (check.args.includes('-e') || check.args.includes('--eval') || check.args.includes('-p') || check.args.includes('--print')) continue;
-      const script = check.args.find((a) => LOOKS_LIKE_FILE.test(a));
-      if (script && !fixtures.has(norm(script))) {
-        errors.push(
-          `criterion ${id} runs "${script}", which is not a fixture, so yang could write a script that always passes; provide the script as a fixture (or inline it with -e)`,
-        );
+  // Open checks run open fixtures and sealed checks run sealed ones. An open fixture is written into
+  // the executor's workspace, so a sealed check that runs one hides nothing; an open check that runs a
+  // sealed fixture names a file the executor can never see.
+  const openFixtures = new Set(task.fixtures.map((f) => norm(f.path)));
+  const sealedFixtures = new Set(sealed.fixtures.map((f) => norm(f.path)));
+  const sides = [
+    ...task.criteria.map((c) => ({ c, isSealed: false })),
+    ...sealed.criteria.map((c) => ({ c, isSealed: true })),
+  ];
+  for (const { c, isSealed } of sides) {
+    const { id, check } = c;
+    if (check.kind !== 'command') continue;
+    if (check.args.some((a) => INLINE_CODE.includes(a))) continue;
+    const script = scriptArg(check.args);
+    if (!script) {
+      if (check.command === 'node') {
+        errors.push(`criterion ${id} runs node without a script or inline code (e.g. node -v), which checks nothing; run a fixture script or inline the check with -e`);
       }
+      continue;
     }
-    if (check.kind === 'function_cases' && check.cases.length < 2) {
-      warnings.push(`criterion ${id} has only ${check.cases.length} case; one example proves little`);
+    const s = norm(script);
+    if (!fixtures.has(s)) {
+      errors.push(
+        `criterion ${id} runs "${script}", which is not a fixture, so yang could write a script that always passes; provide the script as a fixture (or inline it with -e)`,
+      );
+    } else if (isSealed && !sealedFixtures.has(s)) {
+      errors.push(`sealed criterion ${id} runs "${script}", an open fixture the executor can read; mark the script sealed too`);
+    } else if (!isSealed && !openFixtures.has(s)) {
+      errors.push(`open criterion ${id} runs "${script}", a sealed fixture the executor never sees; seal the criterion too, or make the script open`);
     }
+  }
+
+  // One example proves little, but open examples and sealed cases for the same function add up.
+  const caseCount = new Map<string, { ids: string[]; n: number }>();
+  for (const { id, check } of checks) {
+    if (check.kind !== 'function_cases') continue;
+    const k = `${norm(check.module)}#${check.export}`;
+    const entry = caseCount.get(k) ?? { ids: [], n: 0 };
+    entry.ids.push(id);
+    entry.n += check.cases.length;
+    caseCount.set(k, entry);
+  }
+  for (const [fn, { ids, n }] of caseCount) {
+    if (n < 2) warnings.push(`criterion ${ids.join(', ')} has only ${n} case for ${fn}; one example proves little`);
   }
   return { errors, warnings };
 }

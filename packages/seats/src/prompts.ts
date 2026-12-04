@@ -145,7 +145,9 @@ export function renderBoardForYin(board: BoardView): string {
   return out.join('\n');
 }
 
-function taskText(t: TaskDispatch): string {
+const SCHEMA_MAX = 8000;
+
+export function taskText(t: TaskDispatch): string {
   const lines = [
     `Task ${t.taskId}, attempt ${t.attempt}`,
     `Goal: ${t.goal}`,
@@ -153,8 +155,14 @@ function taskText(t: TaskDispatch): string {
     `Completion criteria (checked by a program after you deliver):\n${t.criteria.map((c) => `- ${criterionLine(c)}`).join('\n')}`,
   ];
   for (const c of t.criteria) {
-    if (c.check.kind === 'function_cases') {
-      lines.push(`Cases for ${c.id}:\n${c.check.cases.map((x) => `- ${c.check.kind === 'function_cases' ? c.check.export : ''}(${x.args.map((a) => fmt(a)).join(', ')}) → ${fmt(x.expected)}`).join('\n')}`);
+    const k = c.check;
+    if (k.kind === 'function_cases') {
+      lines.push(`Cases for ${c.id}:\n${k.cases.map((x) => `- ${k.export}(${x.args.map((a) => fmt(a)).join(', ')}) → ${x.throws ? 'throws an error' : fmt(x.expected)}`).join('\n')}`);
+    }
+    if (k.kind === 'json_schema') {
+      // the executor has to produce a file that conforms, so it gets the schema itself, not just the path
+      const schema = JSON.stringify(k.schema);
+      lines.push(`Schema for ${c.id} (${k.path} must conform):\n${schema.length > SCHEMA_MAX ? `${schema.slice(0, SCHEMA_MAX)}…` : schema}`);
     }
   }
   if (t.fixtures.length) lines.push(`Exam files already in the workspace (do not rely on editing them; the verifier restores them): ${t.fixtures.map((f) => f.path).join(', ')}`);
@@ -165,9 +173,25 @@ function taskText(t: TaskDispatch): string {
   return lines.join('\n\n');
 }
 
-function rulingsText(rulings: readonly Ruling[]): string {
-  return rulings.length ? `Rulings on your earlier questions (final):\n${rulings.map((r) => `- round ${r.round}: ${r.text}`).join('\n')}` : '';
+/**
+ * Final rulings stay in force for the whole task: on a retry, and on another lane of the same exam.
+ * Rulings given on an earlier attempt or another lane say where they come from.
+ */
+function rulingsText(rulings: readonly Ruling[], task?: Pick<TaskDispatch, 'taskId' | 'attempt'>): string {
+  if (!rulings.length) return '';
+  const where = (r: Ruling) =>
+    !task || (r.taskId === task.taskId && r.attempt === task.attempt) ? `round ${r.round}`
+    : r.taskId === task.taskId ? `attempt ${r.attempt}, round ${r.round}`
+    : `${r.taskId} attempt ${r.attempt}, round ${r.round}`;
+  return `Rulings on your earlier questions (final):\n${rulings.map((r) => `- ${where(r)}: ${r.text}`).join('\n')}`;
 }
+
+/** Background the application supplies for the whole run. It is configuration, not part of the user request. */
+function contextText(context?: string): string {
+  return context?.trim() ? `Background for this run (from the application):\n${context.trim()}` : '';
+}
+
+const joinBlocks = (blocks: readonly string[]) => blocks.filter(Boolean).join('\n\n');
 
 const EXAM_RULES = [
   '- Every completion criterion must use a check from the menu. If something cannot be checked by a program, mark it unverifiable instead of pretending.',
@@ -179,7 +203,12 @@ const EXAM_RULES = [
   '- When the result makes claims about an input (quotes, line numbers, counts, ids), verify the claims rather than redoing the work: e.g. a sealed fixture script that checks every cited line exists and every quote is an exact substring of that line.',
 ];
 
-export function yinPlanPrompt(input: { prompt: string; board: BoardView; commands: readonly string[] }): Prompt {
+/** Every prompt may carry the application's background for the run. */
+interface WithContext {
+  context?: string;
+}
+
+export function yinPlanPrompt(input: { prompt: string; board: BoardView; commands: readonly string[] } & WithContext): Prompt {
   return {
     system: [
       'You are YIN, the planner in a two-seat agent. You set the exam; you never do the work yourself.',
@@ -194,22 +223,30 @@ export function yinPlanPrompt(input: { prompt: string; board: BoardView; command
       '',
       checkMenu(input.commands),
     ].join('\n'),
-    user: `User request:\n${input.prompt}\n\nBattle board:\n${renderBoardForYin(input.board)}\n\nCall respond with the task.`,
+    user: joinBlocks([contextText(input.context), `User request:\n${input.prompt}`, `Battle board:\n${renderBoardForYin(input.board)}`, 'Call respond with the task.']),
   };
 }
 
-export function yinRulePrompt(input: { prompt: string; board: BoardView; task: TaskDispatch; dissent: Dissent }): Prompt {
+export function yinRulePrompt(input: { prompt: string; board: BoardView; task: TaskDispatch; dissent: Dissent } & WithContext): Prompt {
   return {
     system: [
       'You are YIN, the planner. YANG raised a question or an objection about HOW to do a task.',
       'Give a short, final ruling. You may clarify; you may not change the goal or the completion criteria.',
       LANGUAGE,
     ].join('\n'),
-    user: `User request:\n${input.prompt}\n\nThe task as dispatched:\n${taskText(input.task)}\n\nYang's ${input.dissent.kind} (round ${input.dissent.round}):\n${input.dissent.reason}\n\nCall respond with your ruling.`,
+    user: joinBlocks([
+      contextText(input.context),
+      `User request:\n${input.prompt}`,
+      `The task as dispatched:\n${taskText(input.task)}`,
+      `Yang's ${input.dissent.kind} (round ${input.dissent.round}):\n${input.dissent.reason}`,
+      'Call respond with your ruling.',
+    ]),
   };
 }
 
-export function yinReplanPrompt(input: { prompt: string; board: BoardView; allowed: readonly DecisionAction[]; redispatchable?: readonly string[] }): Prompt {
+export function yinReplanPrompt(
+  input: { prompt: string; board: BoardView; allowed: readonly DecisionAction[]; redispatchable?: readonly string[] } & WithContext,
+): Prompt {
   return {
     system: [
       "You are YIN, the planner. Decide the next step from the battle board. The verification results are the truth; yang's claims are not.",
@@ -223,11 +260,11 @@ export function yinReplanPrompt(input: { prompt: string; board: BoardView; allow
       ...(input.redispatchable && input.allowed.includes('redispatch') ? [`Tasks that may be redispatched: ${input.redispatchable.join(', ')}.`] : []),
       LANGUAGE,
     ].join('\n'),
-    user: `User request:\n${input.prompt}\n\nBattle board:\n${renderBoardForYin(input.board)}\n\nCall respond with your decision.`,
+    user: joinBlocks([contextText(input.context), `User request:\n${input.prompt}`, `Battle board:\n${renderBoardForYin(input.board)}`, 'Call respond with your decision.']),
   };
 }
 
-export function yinAnswerPrompt(input: { prompt: string; board: BoardView }): Prompt {
+export function yinAnswerPrompt(input: { prompt: string; board: BoardView } & WithContext): Prompt {
   return {
     system: [
       'You are YIN, the planner. Write the final answer to the user from the battle board.',
@@ -237,11 +274,13 @@ export function yinAnswerPrompt(input: { prompt: string; board: BoardView }): Pr
       'Be honest about failures and about things that were never checked.',
       LANGUAGE,
     ].join('\n'),
-    user: `User request:\n${input.prompt}\n\nBattle board:\n${renderBoardForYin(input.board)}\n\nCall respond with the answer.`,
+    user: joinBlocks([contextText(input.context), `User request:\n${input.prompt}`, `Battle board:\n${renderBoardForYin(input.board)}`, 'Call respond with the answer.']),
   };
 }
 
-export function yinAdjudicatePrompt(input: { prompt: string; board: BoardView; task: TaskDispatch; challenge: ExamChallenge; criterion: Criterion }): Prompt {
+export function yinAdjudicatePrompt(
+  input: { prompt: string; board: BoardView; task: TaskDispatch; challenge: ExamChallenge; criterion: Criterion } & WithContext,
+): Prompt {
   return {
     system: [
       'You are YIN, the planner. The executor challenges one criterion of YOUR exam, claiming it contradicts the goal or a ruling.',
@@ -250,6 +289,7 @@ export function yinAdjudicatePrompt(input: { prompt: string; board: BoardView; t
       LANGUAGE,
     ].join('\n'),
     user: [
+      contextText(input.context),
       `User request:\n${input.prompt}`,
       `The task as dispatched:\n${taskText(input.task)}`,
       `Challenged criterion (current version):\n${JSON.stringify(input.criterion, null, 2)}`,
@@ -258,13 +298,15 @@ export function yinAdjudicatePrompt(input: { prompt: string; board: BoardView; t
       }`,
       `Battle board:\n${renderBoardForYin(input.board)}`,
       'Call respond with your verdict.',
-    ].join('\n\n'),
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
   };
 }
 
 const EXECUTOR: Record<Seat, string> = { yang: 'YANG', yin: 'YIN (executing in this run)' };
 
-export function reviewPrompt(input: { task: TaskDispatch; rulings: readonly Ruling[]; report: VerifyReport; disclosed?: readonly string[] }): Prompt {
+export function reviewPrompt(input: { task: TaskDispatch; rulings: readonly Ruling[]; report: VerifyReport; disclosed?: readonly string[] } & WithContext): Prompt {
   const failing = input.report.results.filter((r) => r.status === 'fail' || r.status === 'error');
   const disclosed = input.disclosed?.length
     ? `Sealed checks you could not see while working, disclosed now because they failed: ${input.disclosed.join(', ')}. They are listed with the criteria above.`
@@ -278,8 +320,9 @@ export function reviewPrompt(input: { task: TaskDispatch; rulings: readonly Ruli
       LANGUAGE,
     ].join('\n'),
     user: [
+      contextText(input.context),
       taskText(input.task),
-      rulingsText(input.rulings),
+      rulingsText(input.rulings, input.task),
       disclosed,
       `Verification results that did not pass:\n${failing
         .map((r) => `- ${r.criterionId} ${r.status}: ${r.message}${r.expected !== undefined ? ` (expected ${fmt(r.expected)}, actual ${fmt(r.actual)})` : ''}`)
@@ -291,7 +334,7 @@ export function reviewPrompt(input: { task: TaskDispatch; rulings: readonly Ruli
   };
 }
 
-export function yangAssessPrompt(input: { task: TaskDispatch; rulings: readonly Ruling[] }): Prompt {
+export function yangAssessPrompt(input: { task: TaskDispatch; rulings: readonly Ruling[] } & WithContext): Prompt {
   return {
     system: [
       `You are ${EXECUTOR[input.task.executor]}, the executor in a two-seat agent. Before starting, assess the task.`,
@@ -301,11 +344,11 @@ export function yangAssessPrompt(input: { task: TaskDispatch; rulings: readonly 
       'You may not change the goal or the completion criteria. If in doubt, accept.',
       LANGUAGE,
     ].join('\n'),
-    user: `${taskText(input.task)}\n\n${rulingsText(input.rulings)}\n\nCall respond with your assessment.`.trim(),
+    user: joinBlocks([contextText(input.context), taskText(input.task), rulingsText(input.rulings, input.task), 'Call respond with your assessment.']),
   };
 }
 
-export function yangExecutePrompt(input: { task: TaskDispatch; rulings: readonly Ruling[] }): Prompt {
+export function yangExecutePrompt(input: { task: TaskDispatch; rulings: readonly Ruling[] } & WithContext): Prompt {
   return {
     system: [
       `You are ${EXECUTOR[input.task.executor]}, the executor. You work alone in a sandbox workspace using the tools provided.`,
@@ -316,6 +359,6 @@ export function yangExecutePrompt(input: { task: TaskDispatch; rulings: readonly
       '- If a tripwire condition happens, call report_tripwire and stop.',
       LANGUAGE,
     ].join('\n'),
-    user: `${taskText(input.task)}\n\n${rulingsText(input.rulings)}`.trim(),
+    user: joinBlocks([contextText(input.context), taskText(input.task), rulingsText(input.rulings, input.task)]),
   };
 }

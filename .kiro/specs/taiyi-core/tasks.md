@@ -158,6 +158,12 @@
   - 门：体检对明题与暗卷合并检查，暗卷用例重复明题即报错；修正规则同时覆盖暗卷
   - 模式：verify 合并明题与暗卷；复核的执行者只看到没过的暗卷条目；重派沿用同一 taskId 的暗卷；dual 的第二条线由道场机械复制暗卷
   - 测试：E2E-11 哨兵（暗卷参数与文件从不出现在阳干活时的请求和工作区里），打表被暗卷拦下、重派后通过；lint 与 wire 单元测试；离线演示 `taiyi demo --sealed` 与回放录像 `demo-sealed`
+- [x] 22. 骨架封板（`kiro-skeleton-hardening.md`）
+  - 隐私：Windows 子进程显式覆写 `USERNAME`、`USERDOMAIN`、`COMPUTERNAME`、`USERPROFILE`、`HOMEPATH`、`LOGONSERVER`；录像导出脱敏用户名、主机名和 `\Users\<name>`，导出后仍能找到即拒绝导出；全部录像已重新导出
+  - 红队：暗卷 fixture 路径不得重复；明题只能运行明题 fixture，暗卷只能运行暗卷 fixture；`node` 没有脚本也没有内联代码（`node -v` 等）即报错；修正不得去掉原来的考卷脚本；单用例警告按 `module#export` 合并明题与暗卷计数（`demo --sealed` 不再误报）；每次派活先还原用户输入（E2E-12）
+  - 机制：`throws: true` 显示为"throws an error"；明题 `json_schema` 把 schema 本体给执行者；终审裁决跨尝试有效，dual 第二条线继承第一条线的裁决（E2E-13）；SSE 心跳定时器提前唤醒时清理
+  - 第三层接口（全部可选）：`verifyCommands`（配置 `verifier.commands`），执行者 `commands: []` 时手仍能跑考卷脚本（E2E-14）；`runVerdict(board)` 只看验证结果，不看回答的结论；`RunManager.start()` 返回 `runDir`、`workspaceFor`，接受 `budgets`、`modeInstance`、`commands`、`verifyCommands`、`context`（`context` 记在 `run.started.payload.context`，不进 prompt）；`read_file` 可选 `lineNumbers`
+  - 前端：阴面板检查项的元信息整体换行，长 id 不再挤压描述和暗卷标签
 - [x] 10. 收尾
   - [x] 10.1（Gemini 已完成；DeepSeek 按用户决定不再测试）用真实模型配置跑一次冒烟测试：DeepSeek 和 Gemini 各当一次阴、各当一次阳，重点检查多轮工具调用和结构化输出是否正常，把发现的问题记录下来（不放进 CI）
   - [x] 10.2 编写 README：一句话定位、S 线和两道门的示意图、快速开始（包括离线演示：`provider: scripted`）、已知限制（没有容器隔离）、Kiro 使用说明（spec、steering）

@@ -1,7 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { runVerdict } from '@taiyi/modes';
+import type { TaiyiEvent } from '@taiyi/protocol';
 import { scripted } from '@taiyi/seats';
 import { ConfigError, RunManager, configSnapshot, createApp, demoScript, formatEvent, parseConfig } from '../src/index';
 
@@ -111,6 +113,21 @@ describe('HTTP + SSE', () => {
     const { runId } = (await ok.json()) as { runId: string };
     const first = (await readSSE(await app.request(`/runs/${runId}/events`)))[0]!;
     expect(JSON.parse(first.data).payload.inputs).toEqual([{ path: 'data/a.txt', bytes: 5 }]);
+  });
+
+  it('start() takes per-run options and hands back the run directory and workspaces', async () => {
+    const manager = demoManager();
+    const run = manager.start('slugify please', { budgets: { maxToolSteps: 15 }, commands: [], verifyCommands: ['node'], context: 'CTX-91' });
+    const board = await run.done;
+    expect(board.status).toBe('finished');
+    expect(run.runDir).toBe(join(manager.cfg.dataDir, 'runs', run.runId));
+    expect(existsSync(join(run.workspaceFor('yang'), 'src', 'slugify.ts'))).toBe(true);
+    expect(runVerdict(board)).toMatchObject({ verified: true, winningTaskId: 'T1', winningExecutor: 'yang' });
+    const started = run.log.read()[0] as TaiyiEvent<'run.started'>;
+    expect(started.payload.prompt).toBe('slugify please');
+    expect(started.payload.context).toBe('CTX-91');
+    // the snapshot records what the run really used
+    expect(started.payload.config).toMatchObject({ mode: { budgets: { maxToolSteps: 15, maxChallenges: 1 } }, yang: { commands: [] }, verifier: { commands: ['node'] } });
   });
 
   it('validates input and ids', async () => {

@@ -53,6 +53,7 @@ const ReadFileArgs = z.object({
   path: RelPath.describe('File path relative to the workspace root'),
   offset: z.number().int().nonnegative().optional().describe('First line to return (0-based)'),
   limit: z.number().int().positive().optional().describe('Maximum number of lines'),
+  lineNumbers: z.boolean().optional().describe('Prefix every line with its 1-based line number, e.g. "12: text"'),
 });
 const WriteFileArgs = z.object({ path: RelPath, content: z.string() });
 const RunCommandArgs = z.object({
@@ -149,10 +150,11 @@ export async function runYangTool(name: string, rawArgs: string, callId: string,
         } catch {
           return done(false, `File "${a.path}" does not exist. Entries in its directory:\n${listing(ctx.root, dirname(p))}`);
         }
-        if (a.offset !== undefined || a.limit !== undefined) {
-          const lines = text.split('\n');
+        if (a.offset !== undefined || a.limit !== undefined || a.lineNumbers) {
           const from = a.offset ?? 0;
-          text = lines.slice(from, a.limit !== undefined ? from + a.limit : undefined).join('\n');
+          const lines = text.split('\n').slice(from, a.limit !== undefined ? from + a.limit : undefined);
+          // numbers are positions in the file, so they stay right when an offset is given
+          text = (a.lineNumbers ? lines.map((l, i) => `${from + i + 1}: ${l}`) : lines).join('\n');
         }
         return done(true, text);
       }
