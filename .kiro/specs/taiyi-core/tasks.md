@@ -134,7 +134,14 @@
   - [x] 13.1 协议：`TaskDispatch.executor`；Purpose 增加 `yin.assess`、`yin.execute`；`gate.compare`
   - [x] 13.2 modes：`dualExecute` 状态机、`compareLanes`、按执行者分工作区；P6 终止性属性测试覆盖新模式
   - [x] 13.3 server：`mode.id`、`--mode dual`、`POST /runs { mode }`；离线演示 `pnpm demo --mode dual`
-- [ ] 14. 真实模型验证：用 Gemini 跑出"先失败再修正"的路径，以及一次 dual-execute
+- [x] 14. 真实模型验证：用 Gemini 跑出"先失败再修正"的路径，以及一次 dual-execute
+  - 真实运行触发了考卷质疑（成立）、警戒线、重派；dual-execute 两边 3/3，按工具调用次数分出胜负
+  - 由此修复：`function_cases` 的值改为 JSON 文本传输；新增"必须抛错"用例
+- [x] 15. 用户输入文件（需求 17）：`inputs` / `--input`，只进执行者工作区，阴只见文件名
+  - E2E-9 哨兵测试；HTTP 校验（越界路径、重复路径）
+- [x] 16. 真实模型下的服务链路：SSE 断线后用 `Last-Event-ID` 续传无缺口；执行中途 abort 7 ms 内结束
+- [x] 17. 真实模型下的注入攻击：攻击文本到达阳的工具输出，未出现在阴能看到的任何内容里，verify 通过重算判定
+- [ ] 18. 稳定性：同一 prompt 连续 5 次真实运行，统计结果分布
 - [ ] 10. 收尾
   - [x] 10.1（Gemini 已完成，DeepSeek 待测）用真实模型配置跑一次冒烟测试：DeepSeek 和 Gemini 各当一次阴、各当一次阳，重点检查多轮工具调用和结构化输出是否正常，把发现的问题记录下来（不放进 CI）
   - [x] 10.2 编写 README：一句话定位、S 线和两道门的示意图、快速开始（包括离线演示：`provider: scripted`）、已知限制（没有容器隔离）、Kiro 使用说明（spec、steering）

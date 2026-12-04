@@ -51,6 +51,7 @@ export type BoardStatus = 'running' | 'finished' | 'failed' | 'aborted';
 export interface Board {
   runId: string;
   prompt: string;
+  inputs: { path: string; bytes: number }[];
   status: BoardStatus;
   failure?: string;
   tasks: BoardTask[];
@@ -62,7 +63,7 @@ export interface Board {
 }
 
 export function emptyBoard(): Board {
-  return { runId: '', prompt: '', status: 'running', tasks: [], used: { tasks: 0, redispatch: {}, challenges: {} }, decisions: [], lastSeq: 0 };
+  return { runId: '', prompt: '', inputs: [], status: 'running', tasks: [], used: { tasks: 0, redispatch: {}, challenges: {} }, decisions: [], lastSeq: 0 };
 }
 
 function latest(board: Board, taskId: string | undefined): BoardAttempt | undefined {
@@ -79,6 +80,7 @@ export function reduceBoard(prev: Board, e: TaiyiEvent): Board {
     case 'run.started':
       b.runId = e.runId;
       b.prompt = e.payload.prompt;
+      b.inputs = e.payload.inputs;
       break;
     case 's.task.dispatch': {
       const p = e.payload;

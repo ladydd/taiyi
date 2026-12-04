@@ -106,6 +106,13 @@ export const Ruling = z.object({
 });
 export type Ruling = z.infer<typeof Ruling>;
 
+/** A file the user hands in with the prompt. It goes to the executor's workspace, not to yin. */
+export const InputFile = z.object({
+  path: RelPath,
+  content: z.string().max(1_000_000),
+});
+export type InputFile = z.infer<typeof InputFile>;
+
 export const Abort = z.object({
   reason: z.string().min(1).max(2000),
 });

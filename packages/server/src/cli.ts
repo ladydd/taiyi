@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { InputFile } from '@taiyi/protocol';
 import { loadRun, projectBoard } from '@taiyi/dojo';
 import { scripted } from '@taiyi/seats';
 import { RunManager } from './runs';
@@ -15,6 +16,7 @@ Usage:
   taiyi run "<prompt>"            run one 太极 call with the models in taiyi.config.json
   taiyi run --prompt-file <path>  same, prompt read from a UTF-8 file
       --mode dispatch|dual        dispatch-execute (default) or dual-execute
+      --input <file|dir>          hand files to the executor (repeatable); yin sees only their names
   taiyi replay <runId>            replay a finished run from its event log
   taiyi serve                     start the HTTP + SSE server
 
@@ -36,6 +38,26 @@ function config(argv: string[]): TaiyiConfig {
   return loadConfig(resolve(repoRoot(), arg('--config', argv) ?? 'taiyi.config.json'));
 }
 
+/** --input <file|dir>, repeatable. Directories are read recursively; paths are kept relative. */
+function inputsArg(argv: string[]): InputFile[] {
+  const out: InputFile[] = [];
+  const add = (abs: string, rel: string) => {
+    if (statSync(abs).isDirectory()) {
+      for (const n of readdirSync(abs)) add(join(abs, n), rel ? `${rel}/${n}` : n);
+    } else {
+      out.push(InputFile.parse({ path: rel, content: readFileSync(abs, 'utf8') }));
+    }
+  };
+  argv.forEach((a, i) => {
+    if (a !== '--input') return;
+    const p = argv[i + 1];
+    if (!p) throw new ConfigError('--input needs a file or directory');
+    const abs = resolve(repoRoot(), p);
+    add(abs, statSync(abs).isDirectory() ? '' : basename(abs));
+  });
+  return out;
+}
+
 function modeArg(argv: string[]): ModeId | undefined {
   const m = arg('--mode', argv);
   if (!m) return undefined;
@@ -44,7 +66,7 @@ function modeArg(argv: string[]): ModeId | undefined {
   return id as ModeId;
 }
 
-async function runAndPrint(manager: RunManager, prompt: string, opts: { mode?: ModeId } = {}): Promise<number> {
+async function runAndPrint(manager: RunManager, prompt: string, opts: { mode?: ModeId; inputs?: InputFile[] } = {}): Promise<number> {
   const { runId, done, log } = manager.start(prompt, opts);
   log.subscribe(1, (e) => {
     const s = formatEvent(e);
@@ -82,13 +104,14 @@ export async function main(argv: string[]): Promise<number> {
       const promptFile = arg('--prompt-file', rest);
       const prompt = promptFile
         ? readFileSync(resolve(repoRoot(), promptFile), 'utf8').trim()
-        : rest.filter((a, i) => !a.startsWith('--') && !['--config', '--mode'].includes(rest[i - 1] ?? '')).join(' ').trim();
+        : rest.filter((a, i) => !a.startsWith('--') && !['--config', '--mode', '--input'].includes(rest[i - 1] ?? '')).join(' ').trim();
       if (!prompt) {
         console.error('usage: taiyi run "<prompt>"');
         return 2;
       }
       const mode = modeArg(rest);
-      return runAndPrint(new RunManager(config(rest)), prompt, mode ? { mode } : {});
+      const inputs = inputsArg(rest);
+      return runAndPrint(new RunManager(config(rest)), prompt, { ...(mode ? { mode } : {}), ...(inputs.length ? { inputs } : {}) });
     }
     case 'replay': {
       const runId = rest[0];

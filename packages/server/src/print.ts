@@ -46,7 +46,9 @@ export function formatEvent(e: TaiyiEvent): string | null {
   const n = dim(`#${String(e.seq).padStart(3)}`);
   switch (e.kind) {
     case 'run.started':
-      return `${n} ${bold('☯ 太一 Taiyi')} ${dim(e.runId)}\n     ${dim('prompt:')} ${e.payload.prompt}`;
+      return `${n} ${bold('☯ 太一 Taiyi')} ${dim(e.runId)}\n     ${dim('prompt:')} ${e.payload.prompt}${
+        e.payload.inputs.length ? `\n     ${dim('inputs:')} ${e.payload.inputs.map((i) => `${i.path} (${i.bytes} B)`).join(', ')}` : ''
+      }`;
     case 'seat.invoked':
       return `${n} ${dim(`· ${e.payload.purpose} → ${e.payload.model} (${e.payload.instanceId})`)}`;
     case 'seat.disposed':

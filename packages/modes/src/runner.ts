@@ -6,6 +6,7 @@ import {
   type Criterion,
   type EventDraft,
   type ExamAmendment,
+  type InputFile,
   type Ruling,
   type Seat,
   type TaiyiEvent,
@@ -50,6 +51,8 @@ export interface RunnerOptions<S> {
   spawner?: Spawner;
   /** Config snapshot recorded in run.started. Must not contain secrets. */
   configSnapshot?: Record<string, unknown>;
+  /** User-provided files, placed in every executor's workspace. Yin only ever sees their names. */
+  inputs?: InputFile[];
 }
 
 export class AbortedError extends Error {
@@ -80,7 +83,6 @@ export class Runner<S> {
     this.workspace = join(o.runDir, 'workspace');
     this.tmpDir = join(o.runDir, 'tmp');
     this.spawner = o.spawner ?? nodeSpawner;
-    mkdirSync(this.workspace, { recursive: true });
     mkdirSync(this.tmpDir, { recursive: true });
   }
 
@@ -92,10 +94,16 @@ export class Runner<S> {
     return projectBoard(this.o.log.read());
   }
 
-  /** Each executing seat works in its own workspace. */
+  private readonly prepared = new Set<Seat>();
+
+  /** Each executing seat works in its own workspace, which starts with the user's input files. */
   workspaceFor(executor: Seat): string {
     const dir = executor === 'yang' ? this.workspace : join(this.o.runDir, `workspace-${executor}`);
     mkdirSync(dir, { recursive: true });
+    if (!this.prepared.has(executor)) {
+      this.prepared.add(executor);
+      materializeFixtures(dir, this.o.inputs ?? []);
+    }
     return dir;
   }
 
@@ -134,8 +142,14 @@ export class Runner<S> {
     this.emit({
       kind: 'run.started',
       actor: 'user',
-      payload: { prompt: this.o.prompt, modeId: this.o.mode.id, config: this.o.configSnapshot ?? {} },
+      payload: {
+        prompt: this.o.prompt,
+        modeId: this.o.mode.id,
+        config: this.o.configSnapshot ?? {},
+        inputs: (this.o.inputs ?? []).map((f) => ({ path: f.path, bytes: Buffer.byteLength(f.content, 'utf8') })),
+      },
     });
+    this.workspaceFor('yang');
     try {
       while (this.queue.length && !this.terminal) {
         if (this.abortReason) break;

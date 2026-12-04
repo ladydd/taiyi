@@ -10,7 +10,7 @@ import {
   TripwireReport,
 } from './messages';
 import { Answer, AssessVerdict, Comparison, ReviewVerdict, VerifyReport, YinDecision } from './outcomes';
-import { Actor, Id, Purpose, Seat } from './primitives';
+import { Actor, Id, Purpose, RelPath, Seat } from './primitives';
 
 const Usage = z.object({
   inputTokens: z.number().int().nonnegative(),
@@ -26,6 +26,8 @@ export const PAYLOADS = {
     prompt: z.string().min(1).max(50_000),
     modeId: z.string().min(1),
     config: z.record(z.string(), z.unknown()),
+    /** user-provided input files placed in the executor's workspace: names and sizes only, never content */
+    inputs: z.array(z.object({ path: RelPath, bytes: z.number().int().nonnegative() })).default([]),
   }),
   'seat.invoked': z.object({ seat: Seat, purpose: Purpose, model: z.string(), instanceId: z.string() }),
   'seat.disposed': z.object({
@@ -133,9 +135,12 @@ export type TaiyiEvent<K extends EventKind = EventKind> = {
   [P in K]: EnvelopeFields & { kind: P; payload: PayloadOf<P> };
 }[K];
 
-/** An event before the dojo stamps it with seq, runId and ts. */
+/** What a payload may look like before validation: defaults not yet applied. */
+export type PayloadInput<K extends EventKind> = z.input<(typeof PAYLOADS)[K]>;
+
+/** An event before the dojo stamps it with seq, runId and ts. Its payload is parsed on append. */
 export type EventDraft<K extends EventKind = EventKind> = {
-  [P in K]: { kind: P; actor: Actor; taskId?: string; causedBy?: number; payload: PayloadOf<P> };
+  [P in K]: { kind: P; actor: Actor; taskId?: string; causedBy?: number; payload: PayloadInput<P> };
 }[K];
 
 export class ProtocolError extends Error {

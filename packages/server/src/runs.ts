@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { FrozenEventLog, JsonlEventLog, loadRun, newRunId, projectBoard, type Board, type EventLog } from '@taiyi/dojo';
 import { Runner, createMode, type ModeId } from '@taiyi/modes';
 import { buildSeatModels, type ChatModel } from '@taiyi/seats';
-import type { Seat } from '@taiyi/protocol';
+import type { InputFile, Seat } from '@taiyi/protocol';
 import { configSnapshot, type TaiyiConfig } from './config';
 
 export const RUN_ID = /^[a-z0-9]{1,20}-[a-f0-9]{8}$/;
@@ -28,7 +28,7 @@ export class RunManager {
     return join(this.cfg.dataDir, 'runs');
   }
 
-  start(prompt: string, opts: { mode?: ModeId } = {}): { runId: string; done: Promise<Board>; log: EventLog } {
+  start(prompt: string, opts: { mode?: ModeId; inputs?: InputFile[] } = {}): { runId: string; done: Promise<Board>; log: EventLog } {
     const runId = newRunId();
     const runDir = join(this.runsDir(), runId);
     const log = new JsonlEventLog(runDir, runId);
@@ -46,6 +46,7 @@ export class RunManager {
         ...(this.cfg.seats.yang.temperature !== undefined ? { yang: this.cfg.seats.yang.temperature } : {}),
       },
       configSnapshot: configSnapshot(this.cfg),
+      ...(opts.inputs?.length ? { inputs: opts.inputs } : {}),
     }) as Runner<unknown>;
     const done = runner.run().finally(() => this.active.delete(runId));
     this.active.set(runId, { runner, done });

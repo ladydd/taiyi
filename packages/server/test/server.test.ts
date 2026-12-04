@@ -101,6 +101,18 @@ describe('HTTP + SSE', () => {
     expect(Number(fromQ[0]!.id)).toBe(5);
   });
 
+  it('accepts input files and refuses escaping paths', async () => {
+    const app = createApp(demoManager());
+    const post = (body: unknown) => app.request('/runs', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+    expect((await post({ prompt: 'p', inputs: [{ path: '../evil.txt', content: 'x' }] })).status).toBe(400);
+    expect((await post({ prompt: 'p', inputs: [{ path: 'a.txt', content: 'x' }, { path: 'a.txt', content: 'y' }] })).status).toBe(400);
+    const ok = await post({ prompt: 'p', inputs: [{ path: 'data/a.txt', content: 'hello' }] });
+    expect(ok.status).toBe(201);
+    const { runId } = (await ok.json()) as { runId: string };
+    const first = (await readSSE(await app.request(`/runs/${runId}/events`)))[0]!;
+    expect(JSON.parse(first.data).payload.inputs).toEqual([{ path: 'data/a.txt', bytes: 5 }]);
+  });
+
   it('validates input and ids', async () => {
     const app = createApp(demoManager());
     expect((await app.request('/runs', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } })).status).toBe(400);
