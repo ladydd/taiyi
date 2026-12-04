@@ -5,9 +5,12 @@ import { DEFAULT_BUDGETS, type Action, type Budgets, type Mode } from './types';
  * Mode 1: yin dispatches, yang executes, yin's hand verifies, yin replans.
  *
  *   PLANNING ─dispatch→ ASSESSING ─accept→ EXECUTING ─delivery|exhausted→ VERIFYING ─verify→ REPLANNING
- *                         │  ▲                  │                                              │
- *                 dissent ▼  │ ruling (rounds)  └──────────── tripwire ───────────────────────▶│
- *                        RULING ─ruling (no rounds left)→ EXECUTING                           │
+ *                         │  ▲                  │                            │ ❌ + challenge budget
+ *                 dissent ▼  │ ruling (rounds)  └── tripwire → REPLANNING    ▼
+ *                        RULING ─(no rounds left)→ EXECUTING             REVIEWING ─accept→ REPLANNING
+ *                                                                           │ challenge
+ *                                       VERIFYING ◀─upheld─ ADJUDICATING ◀──┘
+ *                                       REPLANNING ◀─rejected─┘
  *   REPLANNING ─redispatch|dispatch→ ASSESSING      REPLANNING ─finish|abandon→ ANSWERING ─answer→ DONE
  */
 
@@ -17,6 +20,8 @@ export type Phase =
   | 'RULING'
   | 'EXECUTING'
   | 'VERIFYING'
+  | 'REVIEWING'
+  | 'ADJUDICATING'
   | 'REPLANNING'
   | 'ANSWERING'
   | 'DONE'
@@ -31,6 +36,7 @@ export interface DEState {
   round: number;
   tasks: string[];
   redispatch: Record<string, number>;
+  challenges: Record<string, number>;
 }
 
 const ALLOWED: Record<Phase, readonly SLineKind[]> = {
@@ -39,6 +45,8 @@ const ALLOWED: Record<Phase, readonly SLineKind[]> = {
   RULING: ['s.ruling'],
   EXECUTING: ['s.task.delivery', 's.tripwire'],
   VERIFYING: [],
+  REVIEWING: ['s.challenge'],
+  ADJUDICATING: ['s.amend'],
   REPLANNING: ['s.task.dispatch'],
   ANSWERING: [],
   DONE: [],
@@ -58,11 +66,18 @@ export function dispatchExecute(budgets: Budgets = DEFAULT_BUDGETS): Mode<DEStat
     return { do: 'invoke', purpose: 'yin.replan', allowed, redispatchable };
   };
   const current = (s: DEState) => ({ taskId: s.taskId!, attempt: s.attempt! });
+  const toReplan = (s: DEState) => {
+    const n: DEState = { ...s, phase: 'REPLANNING' };
+    return { state: n, actions: [replan(n)] };
+  };
 
   return {
     id: 'dispatch-execute',
     budgets,
-    init: () => ({ state: { phase: 'PLANNING', round: 0, tasks: [], redispatch: {} }, actions: [{ do: 'invoke', purpose: 'yin.plan' }] }),
+    init: () => ({
+      state: { phase: 'PLANNING', round: 0, tasks: [], redispatch: {}, challenges: {} },
+      actions: [{ do: 'invoke', purpose: 'yin.plan' }],
+    }),
     allowed: (s) => new Set<SLineKind>(TERMINAL.has(s.phase) ? [] : [...ALLOWED[s.phase], 's.abort']),
     describe: (s) => (s.taskId ? `${s.phase} ${s.taskId}#${s.attempt}` : s.phase),
     isTerminal: (s) => TERMINAL.has(s.phase),
@@ -71,11 +86,10 @@ export function dispatchExecute(budgets: Budgets = DEFAULT_BUDGETS): Mode<DEStat
       if (TERMINAL.has(s.phase)) return { state: s, actions: [] };
       switch (e.kind) {
         case 's.abort':
+        case 'run.aborted':
           return { state: { ...s, phase: 'ABORTED' }, actions: [] };
         case 'run.failed':
           return { state: { ...s, phase: 'FAILED' }, actions: [] };
-        case 'run.aborted':
-          return { state: { ...s, phase: 'ABORTED' }, actions: [] };
         case 'run.finished':
           return { state: { ...s, phase: 'DONE' }, actions: [] };
 
@@ -105,16 +119,35 @@ export function dispatchExecute(budgets: Budgets = DEFAULT_BUDGETS): Mode<DEStat
         case 'yang.exhausted':
           if (s.phase !== 'EXECUTING') break;
           return { state: { ...s, phase: 'VERIFYING' }, actions: [{ do: 'verify', ...current(s) }] };
-        case 's.tripwire': {
+        case 's.tripwire':
           if (s.phase !== 'EXECUTING') break;
-          const n: DEState = { ...s, phase: 'REPLANNING' };
-          return { state: n, actions: [replan(n)] };
-        }
+          return toReplan(s);
         case 'gate.verify': {
           if (s.phase !== 'VERIFYING') break;
-          const n: DEState = { ...s, phase: 'REPLANNING' };
-          return { state: n, actions: [replan(n)] };
+          const failing = e.payload.results.some((r) => r.status === 'fail');
+          const used = s.challenges[s.taskId!] ?? 0;
+          if (!e.payload.passed && failing && used < budgets.maxChallenges) {
+            return { state: { ...s, phase: 'REVIEWING' }, actions: [{ do: 'invoke', purpose: 'yang.review', ...current(s) }] };
+          }
+          return toReplan(s);
         }
+        case 'gate.review':
+          if (s.phase !== 'REVIEWING') break;
+          if (e.payload.verdict.verdict === 'accept') return toReplan(s);
+          return { state: s, actions: [] }; // the runner follows up with s.challenge
+        case 's.challenge': {
+          if (s.phase !== 'REVIEWING') break;
+          const t = s.taskId!;
+          return {
+            state: { ...s, phase: 'ADJUDICATING', challenges: { ...s.challenges, [t]: (s.challenges[t] ?? 0) + 1 } },
+            actions: [{ do: 'invoke', purpose: 'yin.adjudicate', ...current(s) }],
+          };
+        }
+        case 's.amend':
+          if (s.phase !== 'ADJUDICATING') break;
+          // upheld: verify the same attempt again against the corrected exam; no re-execution
+          if (e.payload.upheld) return { state: { ...s, phase: 'VERIFYING' }, actions: [{ do: 'verify', ...current(s) }] };
+          return toReplan(s);
         case 'yin.decision': {
           if (s.phase !== 'REPLANNING') break;
           const d = e.payload.decision;

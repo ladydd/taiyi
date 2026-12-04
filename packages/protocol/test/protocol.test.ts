@@ -29,9 +29,9 @@ const body = {
 };
 
 describe('S-line catalog', () => {
-  it('has exactly the six S-line kinds, all prefixed with "s."', () => {
+  it('has exactly the eight S-line kinds, all prefixed with "s."', () => {
     expect([...SLINE_KINDS].sort()).toEqual(
-      ['s.abort', 's.dissent', 's.ruling', 's.task.delivery', 's.task.dispatch', 's.tripwire'].sort(),
+      ['s.abort', 's.amend', 's.challenge', 's.dissent', 's.ruling', 's.task.delivery', 's.task.dispatch', 's.tripwire'].sort(),
     );
     for (const k of EVENT_KINDS) expect(isSLine(k)).toBe(k.startsWith('s.'));
   });
@@ -87,6 +87,19 @@ describe('TaskDelivery notes', () => {
   });
   it('requires every note field to be present', () => {
     expect(TaskDelivery.safeParse({ ...base, notes: { observation: null } }).success).toBe(false);
+  });
+});
+
+describe('ExamAmendment', () => {
+  const base = { taskId: 'T1', attempt: 1, criterionId: 'c2', reason: 'r' };
+  const crit = { id: 'c2', description: 'd', check: { kind: 'file_exists', path: 'a' } };
+  it('a rejected challenge needs no criterion', () => {
+    expect(parsePayload('s.amend', { ...base, upheld: false }).upheld).toBe(false);
+  });
+  it('an upheld challenge must carry the corrected criterion with the same id', () => {
+    expect(() => parsePayload('s.amend', { ...base, upheld: true })).toThrow(ProtocolError);
+    expect(() => parsePayload('s.amend', { ...base, upheld: true, criterion: { ...crit, id: 'c9' } })).toThrow(ProtocolError);
+    expect(parsePayload('s.amend', { ...base, upheld: true, criterion: crit }).criterion!.id).toBe('c2');
   });
 });
 

@@ -121,6 +121,20 @@
   - [x] 9.3 实现 CLI：`taiyi run "<prompt>"`，打印时 S 线方向用 `═══▶` 和 `◀═══` 表示，两道门用 `[嘴]` 和 `[手]` 表示，回答用 ✅ ❌ ⚪ 标出状态；`taiyi replay <runId>`
     - _Requirements: 12.5, 12.6_
 
+- [ ] 11. 考卷质疑（需求 14）
+  - [x] 11.1 协议：`s.challenge`、`s.amend`、`gate.review`；Purpose 增加 `yang.review`、`yin.adjudicate`；Budgets 增加 `maxChallenges`
+  - [x] 11.2 seats：`yang.review` 和 `yin.adjudicate` 的 prompt、wire、`finalizeAmendment`（ID 与检查类型不变）
+  - [x] 11.3 modes：REVIEWING / ADJUDICATING 状态；有效考卷 `applyAmendments`；重验同一次尝试；重派沿用修正后的考卷
+  - [x] 11.4 E2E：错误的期望值被质疑、被修正、重验通过，回答带 `amended`；驳回时进入 replan
+- [ ] 12. 考卷体检与强度（需求 15）
+  - [x] 12.1 gates：`lintExam`、`criterionStrength`，单元测试覆盖每条规则
+  - [x] 12.2 seats：`examCheck` 注入 `yinPlan` 和 `dispatch` 决策；体检错误反馈给阴重出
+  - [x] 12.3 回答结论带 `strength`；`gate.lint` 记录警告；CLI 显示强度
+- [ ] 13. dual-execute 模式（需求 16）
+  - [x] 13.1 协议：`TaskDispatch.executor`；Purpose 增加 `yin.assess`、`yin.execute`；`gate.compare`
+  - [x] 13.2 modes：`dualExecute` 状态机、`compareLanes`、按执行者分工作区；P6 终止性属性测试覆盖新模式
+  - [x] 13.3 server：`mode.id`、`--mode dual`、`POST /runs { mode }`；离线演示 `pnpm demo --mode dual`
+- [ ] 14. 真实模型验证：用 Gemini 跑出"先失败再修正"的路径，以及一次 dual-execute
 - [ ] 10. 收尾
   - [x] 10.1（Gemini 已完成，DeepSeek 待测）用真实模型配置跑一次冒烟测试：DeepSeek 和 Gemini 各当一次阴、各当一次阳，重点检查多轮工具调用和结构化输出是否正常，把发现的问题记录下来（不放进 CI）
   - [x] 10.2 编写 README：一句话定位、S 线和两道门的示意图、快速开始（包括离线演示：`provider: scripted`）、已知限制（没有容器隔离）、Kiro 使用说明（spec、steering）

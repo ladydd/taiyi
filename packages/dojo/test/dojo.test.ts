@@ -28,6 +28,7 @@ function dispatch(taskId: string, attempt: number): EventDraft {
     payload: {
       taskId,
       attempt,
+      executor: 'yang',
       goal: `goal ${taskId}`,
       constraints: [],
       criteria,

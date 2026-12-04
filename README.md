@@ -24,8 +24,29 @@ The two small circles of the taiji symbol are the two gates:
 - **The mouth inside yang** — `assess(task)`: before working, yang may accept, ask, or object — about *how*, never *what*.
 - **The hand inside yin** — `verify(evidence)`: after yang delivers, a **deterministic** verifier (no LLM, enforced by the dependency graph) checks the real workspace against criteria fixed *before* the work started. Yang's report is never read.
 
-The answer you get back marks every claim ✅ verified / ❌ failed / ⚪ unverified. Those marks are
-derived from verification results; yin cannot set them.
+The answer you get back marks every claim ✅ verified / ❌ failed / ⚪ unverified, with how much the
+✅ actually proves (behaviour / structure / existence) and whether the exam was corrected on the way.
+Those marks are derived from verification results; yin cannot set them.
+
+### When the exam itself is wrong
+
+Yin writes the exam, and yin can be wrong. When a verification fails, a fresh yang instance sees only
+the task and the verify report and may **challenge one failing criterion** ("case 4 contradicts your own
+ruling"). Yin adjudicates: reject, or correct that one criterion (same id, same check kind, enforced by
+code). An upheld correction re-verifies the same attempt without re-executing, applies to every later
+retry, and is flagged in the answer. Yang argues; yin decides; nobody grades their own homework.
+
+### Exam lint
+
+Before a task is dispatched, a deterministic lint refuses exams that prove nothing or that the
+examinee could write for itself: no verifiable criterion; code that is only checked for existence; a
+`command` check that runs a script which is not a fixture.
+
+### Two modes on one protocol
+
+- `dispatch-execute` (default): yin dispatches, yang executes, yin's hand verifies, yin replans.
+- `dual-execute`: one exam, both seats solve it in separate workspaces (each through its own mouth and
+  hand), and the verifier compares them — by results, not by persuasion.
 
 ## What is enforced by code, not by prompts
 
@@ -46,8 +67,9 @@ Requirements: Node 22+ and pnpm.
 
 ```bash
 pnpm install
-pnpm test            # 81 tests: unit, property-based (fast-check) and end-to-end
+pnpm test            # 101 tests: unit, property-based (fast-check) and end-to-end
 pnpm demo            # offline walkthrough, no API key needed
+pnpm demo --mode dual
 ```
 
 `pnpm demo` replays the walkthrough below with scripted models. Everything except the two models
@@ -57,13 +79,16 @@ child process, and the derived answer.
 ```
 阴 ═══▶ 阳  任务下达 T1#1: 实现 slugify(title)…        c1 file_exists · c2 function_cases · c3 unverifiable
        [嘴] assess: clarify — 是允许所有 Unicode 字母，还是只保留中文？
-阴 ═══▶ 阳  裁决 r1: 允许所有 Unicode 字母和数字。
+阴 ═══▶ 阳  裁决 r1: 允许所有 Unicode 字母和数字，原样保留（包括带重音的字母）。
 阴 ◀═══ 阳  交付: 已实现 src/slugify.ts，自测通过 (claim, unverified)
        [手] verify T1#1: NOT PASSED   ❌ c2 case 2 returned "多余--空格", expected "多余-空格"
+       [嘴] review: accept                                  ← the exam is right, the code is wrong
   阴 决策: redispatch T1 — 连续的分隔符要合并成一个        ← fresh yang, same exam
-阴 ◀═══ 阳  交付: 连续分隔符已合并为一个
-       [手] verify T1#2: PASSED
-  ✅ src/slugify.ts 已实现，3 个用例全部通过
+       [手] verify T1#2: NOT PASSED   ❌ c2 case 4 returned "crème-brûlée", expected "creme-brulee"
+阴 ◀═══ 阳  质疑考卷 c2 用例 4: 与裁决 r1 矛盾             ← now the exam is wrong
+阴 ═══▶ 阳  考卷裁定 c2: 成立，已修正
+       [手] verify T1#2: PASSED                              ← same attempt, corrected exam
+  ✅ src/slugify.ts 已实现，4 个用例全部通过 (行为已验证，考卷曾被修正)
   ⚪ 性能足够好                                           ← honestly unverified
 ```
 
@@ -108,8 +133,8 @@ The check menu: `file_exists`, `file_matches`, `json_schema`, `command` (allow-l
   (`--allow-*`, `--import`, `-r`, …) are refused. Every child runs without a shell, with a timeout
   and a minimal environment (no API keys). Other allow-listed programs are not confined this way,
   so keep the allow-list at `node`. The `Spawner` interface is where a Docker backend plugs in.
-- One mode so far (yin dispatches, yang executes). The `Mode` interface is built for others, e.g.
-  "both execute, compare by verification".
+- dual-execute runs its two lanes one after the other (the runner is serial). A third mode, "both
+  plan, compare plans", fits the same `Mode` interface but is not built.
 
 ## Built with Kiro
 

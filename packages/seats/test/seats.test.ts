@@ -8,6 +8,7 @@ import { scripted } from '@taiyi/llm';
 import {
   SandboxError,
   StructuredOutputError,
+  finalizeAmendment,
   finalizeDecision,
   renderBoardForYin,
   resolveInSandbox,
@@ -196,6 +197,18 @@ describe('respondStructured', () => {
     const bad = { toolCalls: [{ name: 'respond', arguments: { n: 'x' } }] };
     const m = scripted({ t: [bad, bad, bad] });
     await expect(respondStructured({ model: m, tag: 't', system: 's', user: 'u', wire: Wire, finalize: (w) => w })).rejects.toBeInstanceOf(StructuredOutputError);
+  });
+});
+
+describe('finalizeAmendment', () => {
+  const original = { id: 'c2', description: 'cases', check: { kind: 'function_cases' as const, module: 'a.ts', export: 'f', cases: [{ args: [1], expected: 1 }], timeoutMs: 1000 } };
+  it('a correction keeps the id and the check kind', () => {
+    const ok = finalizeAmendment({ upheld: true, reason: 'r', criterion: { ...original, check: { ...original.check, cases: [{ args: [1], expected: 2 }] } } }, original);
+    expect(ok.criterion!.check.kind === 'function_cases' && ok.criterion!.check.cases[0]!.expected).toBe(2);
+    expect(() => finalizeAmendment({ upheld: true, reason: 'r', criterion: { ...original, id: 'c9' } }, original)).toThrow(/must keep id/);
+    expect(() => finalizeAmendment({ upheld: true, reason: 'r', criterion: { id: 'c2', description: 'x', check: { kind: 'file_exists', path: 'a.ts' } } }, original)).toThrow(/must keep check kind/);
+    expect(() => finalizeAmendment({ upheld: true, reason: 'r' }, original)).toThrow(/needs the corrected criterion/);
+    expect(finalizeAmendment({ upheld: false, reason: 'no' }, original)).toEqual({ upheld: false, reason: 'no' });
   });
 });
 

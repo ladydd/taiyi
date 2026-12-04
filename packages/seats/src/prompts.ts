@@ -1,4 +1,4 @@
-import type { Criterion, DecisionAction, Dissent, Ruling, TaskDispatch, VerifyReport } from '@taiyi/protocol';
+import type { Comparison, Criterion, DecisionAction, Dissent, ExamChallenge, Ruling, Seat, TaskDispatch, VerifyReport } from '@taiyi/protocol';
 
 /*
  * Prompt templates: pure functions, one per purpose. They carry roles and rules only, no domain
@@ -9,11 +9,16 @@ import type { Criterion, DecisionAction, Dissent, Ruling, TaskDispatch, VerifyRe
 /** The parts of the dojo's Board that yin may see. (Structural, so seats does not depend on dojo.) */
 export interface BoardView {
   prompt: string;
+  comparison?: Comparison;
   tasks: {
     taskId: string;
+    executor?: Seat;
     goal: string;
     criteria: Criterion[];
+    amended?: string[];
+    lintWarnings?: string[];
     attempts: {
+      challenges?: { criterionId: string; reason: string; upheld?: boolean; ruling?: string }[];
       attempt: number;
       lesson: string | null;
       outcome: string;
@@ -85,12 +90,17 @@ export function renderBoardForYin(board: BoardView): string {
   if (board.tasks.length === 0) return '(no tasks yet)';
   const out: string[] = [];
   for (const t of board.tasks) {
-    out.push(`Task ${t.taskId}: ${t.goal}`);
-    out.push(`  criteria:`);
-    for (const c of t.criteria) out.push(`    - ${criterionLine(c)}`);
+    out.push(`Task ${t.taskId}${t.executor && t.executor !== 'yang' ? ` (executed by ${t.executor})` : ''}: ${t.goal}`);
+    out.push(`  criteria (effective exam):`);
+    for (const c of t.criteria) out.push(`    - ${criterionLine(c)}${t.amended?.includes(c.id) ? ' [corrected after a challenge]' : ''}`);
+    for (const w of t.lintWarnings ?? []) out.push(`  exam warning: ${w}`);
     for (const a of t.attempts) {
       out.push(`  attempt ${a.attempt}: ${a.outcome}${a.lesson ? ` (lesson given: ${a.lesson})` : ''}`);
       for (const d of a.dissents) out.push(`      ${d.kind} round ${d.round}: ${d.reason}${d.ruling ? ` → ruling: ${d.ruling}` : ''}`);
+      for (const ch of a.challenges ?? []) {
+        const verdict = ch.upheld === undefined ? 'pending' : ch.upheld ? `UPHELD (${ch.ruling})` : `rejected (${ch.ruling})`;
+        out.push(`      exam challenge on ${ch.criterionId}: ${ch.reason} → ${verdict}`);
+      }
       if (a.claim !== undefined) out.push(`      yang's claim (UNVERIFIED): ${a.claim}`);
       if (a.tripwire) out.push(`      tripwire ${a.tripwire.id} hit: ${a.tripwire.observation}`);
       if (a.exhausted) out.push(`      yang ran out of budget (${a.exhausted})`);
@@ -100,6 +110,11 @@ export function renderBoardForYin(board: BoardView): string {
       if (a.verify) out.push(...verifyLines(a.verify, a.verifySeq));
       if (a.evidence.length) out.push(`      evidence recorded: ${a.evidence.map((s) => `#${s}`).join(' ')}`);
     }
+  }
+  if (board.comparison) {
+    const c = board.comparison;
+    out.push(`Comparison: ${c.lanes.map((l) => `${l.taskId} (${l.executor}) ${l.passed}/${l.total} passed, ${l.toolCalls} tool calls`).join('; ')}`);
+    out.push(`  winner: ${c.winner ?? 'tie'} — ${c.reason}`);
   }
   return out.join('\n');
 }
@@ -128,14 +143,21 @@ function rulingsText(rulings: readonly Ruling[]): string {
   return rulings.length ? `Rulings on your earlier questions (final):\n${rulings.map((r) => `- round ${r.round}: ${r.text}`).join('\n')}` : '';
 }
 
+const EXAM_RULES = [
+  '- Every completion criterion must use a check from the menu. If something cannot be checked by a program, mark it unverifiable instead of pretending.',
+  '- Prefer criteria a program can decide: concrete files, concrete function cases, concrete exit codes.',
+  '- If the task produces code, at least one criterion must exercise behaviour (function_cases or command). Existence alone proves nothing.',
+  '- A command check that runs a script must run a fixture (or inline the script with -e). Never run a script the executor writes: it could write one that always passes.',
+  '- Double-check every expected value against the goal and your own rulings. A wrong expectation fails a correct solution.',
+];
+
 export function yinPlanPrompt(input: { prompt: string; board: BoardView; commands: readonly string[] }): Prompt {
   return {
     system: [
       'You are YIN, the planner in a two-seat agent. You set the exam; you never do the work yourself.',
       'Turn the user request into ONE task for YANG, the executor, who works in an empty sandbox workspace with file tools.',
       'Rules:',
-      '- Every completion criterion must use a check from the menu. If something cannot be checked by a program, mark it unverifiable instead of pretending.',
-      '- Prefer criteria a program can decide: concrete files, concrete function cases, concrete exit codes.',
+      ...EXAM_RULES,
       '- Size the task so that if it fails it can simply be thrown away and redone.',
       '- Give yang what it needs to start without asking questions, and no more.',
       '- Tripwires are conditions under which yang must stop and report instead of continuing.',
@@ -165,7 +187,8 @@ export function yinReplanPrompt(input: { prompt: string; board: BoardView; allow
       'Actions:',
       '- finish: the user request is answered (even if some parts failed or are unverified; the answer will say so honestly).',
       '- redispatch: retry the same task with a fresh yang and a lesson. The criteria stay exactly the same.',
-      '- dispatch: set a new, different task with its own criteria.',
+      '- dispatch: set a new, different task with its own criteria (the same exam rules apply).',
+      ...EXAM_RULES,
       '- abandon: stop, with a reason.',
       `Allowed right now: ${input.allowed.join(', ')}.`,
       ...(input.redispatchable && input.allowed.includes('redispatch') ? [`Tasks that may be redispatched: ${input.redispatchable.join(', ')}.`] : []),
@@ -180,6 +203,7 @@ export function yinAnswerPrompt(input: { prompt: string; board: BoardView }): Pr
     system: [
       'You are YIN, the planner. Write the final answer to the user from the battle board.',
       'Split it into claims. For each claim list the criterion ids it rests on (empty if none).',
+      'If two executors solved the same exam, describe the winning solution and mention the comparison.',
       'Do NOT state whether a claim is verified; the system computes that from the verification results.',
       'Be honest about failures and about things that were never checked.',
       LANGUAGE,
@@ -188,10 +212,56 @@ export function yinAnswerPrompt(input: { prompt: string; board: BoardView }): Pr
   };
 }
 
+export function yinAdjudicatePrompt(input: { prompt: string; board: BoardView; task: TaskDispatch; challenge: ExamChallenge; criterion: Criterion }): Prompt {
+  return {
+    system: [
+      'You are YIN, the planner. The executor challenges one criterion of YOUR exam, claiming it contradicts the goal or a ruling.',
+      'Judge the exam, not the executor. Uphold only if the criterion really is wrong; then give the corrected criterion with the same id and the same check kind, changing as little as possible.',
+      'Reject if the criterion is right and the solution is simply wrong. Your decision is final.',
+      LANGUAGE,
+    ].join('\n'),
+    user: [
+      `User request:\n${input.prompt}`,
+      `The task as dispatched:\n${taskText(input.task)}`,
+      `Challenged criterion (current version):\n${JSON.stringify(input.criterion, null, 2)}`,
+      `The challenge:\n${input.challenge.reason}${input.challenge.caseIndex ? `\n(about case ${input.challenge.caseIndex})` : ''}${
+        input.challenge.proposedExpected !== undefined ? `\nproposed expected value: ${fmt(input.challenge.proposedExpected)}` : ''
+      }`,
+      `Battle board:\n${renderBoardForYin(input.board)}`,
+      'Call respond with your verdict.',
+    ].join('\n\n'),
+  };
+}
+
+const EXECUTOR: Record<Seat, string> = { yang: 'YANG', yin: 'YIN (executing in this run)' };
+
+export function reviewPrompt(input: { task: TaskDispatch; rulings: readonly Ruling[]; report: VerifyReport }): Prompt {
+  const failing = input.report.results.filter((r) => r.status === 'fail' || r.status === 'error');
+  return {
+    system: [
+      `You are ${EXECUTOR[input.task.executor]}, the executor. A program verified your work against the exam and some criteria failed.`,
+      'Look only at whether the EXAM is right. If a failing criterion contradicts the goal, the constraints or a ruling (for example an expected value that the stated rules cannot produce), challenge that one criterion with a precise reason.',
+      'If the exam is right, accept: the failure is yours and the planner will decide what to do.',
+      'You may not change the goal. Challenge at most one criterion. Do not challenge just because the task is hard.',
+      LANGUAGE,
+    ].join('\n'),
+    user: [
+      taskText(input.task),
+      rulingsText(input.rulings),
+      `Verification results that did not pass:\n${failing
+        .map((r) => `- ${r.criterionId} ${r.status}: ${r.message}${r.expected !== undefined ? ` (expected ${fmt(r.expected)}, actual ${fmt(r.actual)})` : ''}`)
+        .join('\n')}`,
+      'Call respond with accept or challenge.',
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+  };
+}
+
 export function yangAssessPrompt(input: { task: TaskDispatch; rulings: readonly Ruling[] }): Prompt {
   return {
     system: [
-      'You are YANG, the executor in a two-seat agent. Before starting, assess the task.',
+      `You are ${EXECUTOR[input.task.executor]}, the executor in a two-seat agent. Before starting, assess the task.`,
       '- accept: you can do it as written.',
       '- clarify: something about HOW to do it is ambiguous; ask one precise question.',
       '- dissent: the task as written cannot be done well; explain why, about HOW only.',
@@ -205,7 +275,7 @@ export function yangAssessPrompt(input: { task: TaskDispatch; rulings: readonly 
 export function yangExecutePrompt(input: { task: TaskDispatch; rulings: readonly Ruling[] }): Prompt {
   return {
     system: [
-      'You are YANG, the executor. You work alone in a sandbox workspace using the tools provided.',
+      `You are ${EXECUTOR[input.task.executor]}, the executor. You work alone in a sandbox workspace using the tools provided.`,
       '- Work step by step with the tools. There is no shell; use run_command for allow-listed programs only.',
       '- When the task is done, call deliver. Cite evidence numbers from tool results that show your work.',
       '- Your summary is only a claim: a program will check the completion criteria against the real workspace.',

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { Tripwire } from './checks';
 import { TaskBody } from './messages';
-import { Id, SeqPointer } from './primitives';
+import { Id, Seat, SeqPointer } from './primitives';
 
 /* The mouth inside yang: assess(task) -> accept | dissent | clarify. */
 export const AssessVerdict = z.discriminatedUnion('verdict', [
@@ -32,6 +32,38 @@ export const VerifyReport = z.object({
   durationMs: z.number().int().nonnegative(),
 });
 export type VerifyReport = z.infer<typeof VerifyReport>;
+
+/* Yang's look at a failed verification: accept the failure, or challenge one criterion. */
+export const ReviewVerdict = z.discriminatedUnion('verdict', [
+  z.object({ verdict: z.literal('accept') }),
+  z.object({
+    verdict: z.literal('challenge'),
+    criterionId: Id,
+    reason: z.string().min(1).max(4000),
+    caseIndex: z.number().int().positive().optional(),
+    proposedExpected: z.unknown().optional(),
+  }),
+]);
+export type ReviewVerdict = z.infer<typeof ReviewVerdict>;
+
+/* How much a passed criterion actually proves. */
+export const Strength = z.enum(['behavioral', 'structural', 'existence', 'none']);
+export type Strength = z.infer<typeof Strength>;
+
+/* dual-execute: the deterministic comparison of two lanes on the same exam. */
+export const LaneScore = z.object({
+  taskId: Id,
+  executor: Seat,
+  passed: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+  toolCalls: z.number().int().nonnegative(),
+});
+export const Comparison = z.object({
+  lanes: z.array(LaneScore),
+  winner: Id.nullable(),
+  reason: z.string(),
+});
+export type Comparison = z.infer<typeof Comparison>;
 
 /* Yin's decision after reading the board. */
 export const YinDecision = z.discriminatedUnion('action', [
@@ -74,6 +106,10 @@ export const Answer = z.object({
       text: z.string(),
       criterionIds: z.array(z.string()),
       status: ClaimStatus,
+      /** strongest passed criterion behind this claim */
+      strength: Strength,
+      /** true if a criterion behind this claim was corrected after a challenge */
+      amended: z.boolean(),
       evidence: z.array(SeqPointer),
     }),
   ),

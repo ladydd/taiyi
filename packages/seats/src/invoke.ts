@@ -2,8 +2,11 @@ import { z } from 'zod';
 import {
   AnswerDraft,
   AssessVerdict,
+  ReviewVerdict,
+  type Criterion,
   type DecisionAction,
   type Dissent,
+  type ExamChallenge,
   type Purpose,
   type Ruling,
   type Seat,
@@ -11,12 +14,15 @@ import {
   type TaskDelivery,
   type TaskDispatch,
   type TripwireReport,
+  type VerifyReport,
   type YinDecision,
 } from '@taiyi/protocol';
 import { addUsage, ZERO_USAGE, type ChatMessage, type ChatModel, type Usage } from '@taiyi/llm';
 import {
+  reviewPrompt,
   yangAssessPrompt,
   yangExecutePrompt,
+  yinAdjudicatePrompt,
   yinAnswerPrompt,
   yinPlanPrompt,
   yinReplanPrompt,
@@ -26,7 +32,15 @@ import {
 } from './prompts';
 import { respondStructured, StructuredOutputError } from './structured';
 import { runYangTool, yangToolDefs, type ProcessRunner, type ToolRecorder } from './tools';
-import { finalizeDecision, finalizeTaskBody, TaskBodyWire, YinDecisionWire } from './wire';
+import {
+  AmendmentWire,
+  finalizeAmendment,
+  finalizeDecision,
+  finalizeTaskBodyChecked,
+  TaskBodyWire,
+  YinDecisionWire,
+  type ExamCheck,
+} from './wire';
 
 /*
  * Seat invocation. The assembly table: (seat × purpose) -> (prompt, tools, output schema).
@@ -50,14 +64,26 @@ export interface SeatEnv {
   timeoutMs: number;
 }
 
+/*
+ * (purpose) -> (seat, toolset). "executor" is the toolset for doing the work; only execute purposes
+ * get it. yin.execute / yin.assess exist for modes in which the yin seat also works (dual-execute):
+ * the seat is configuration; the instance is assembled fresh for the purpose.
+ */
 export const ASSEMBLY = {
   'yin.plan': { seat: 'yin', tools: 'none' },
   'yin.rule': { seat: 'yin', tools: 'none' },
   'yin.replan': { seat: 'yin', tools: 'none' },
   'yin.answer': { seat: 'yin', tools: 'none' },
+  'yin.adjudicate': { seat: 'yin', tools: 'none' },
+  'yin.assess': { seat: 'yin', tools: 'none' },
+  'yin.execute': { seat: 'yin', tools: 'executor' },
   'yang.assess': { seat: 'yang', tools: 'none' },
-  'yang.execute': { seat: 'yang', tools: 'yang' },
-} as const satisfies Record<Purpose, { seat: Seat; tools: 'none' | 'yang' }>;
+  'yang.execute': { seat: 'yang', tools: 'executor' },
+  'yang.review': { seat: 'yang', tools: 'none' },
+} as const satisfies Record<Purpose, { seat: Seat; tools: 'none' | 'executor' }>;
+
+const assessPurpose = (s: Seat): Purpose => (s === 'yang' ? 'yang.assess' : 'yin.assess');
+const executePurpose = (s: Seat): Purpose => (s === 'yang' ? 'yang.execute' : 'yin.execute');
 
 export class SeatTimeoutError extends Error {
   constructor(purpose: Purpose, ms: number) {
@@ -113,8 +139,18 @@ async function structured<W, T>(env: SeatEnv, purpose: Purpose, prompt: Prompt, 
 
 /* ------------------------------- yin ------------------------------- */
 
-export function yinPlan(env: SeatEnv, input: { prompt: string; board: BoardView; commands: readonly string[] }): Promise<TaskBody> {
-  return structured(env, 'yin.plan', yinPlanPrompt(input), TaskBodyWire, finalizeTaskBody);
+export function yinPlan(
+  env: SeatEnv,
+  input: { prompt: string; board: BoardView; commands: readonly string[]; examCheck?: ExamCheck },
+): Promise<TaskBody> {
+  return structured(env, 'yin.plan', yinPlanPrompt(input), TaskBodyWire, (w) => finalizeTaskBodyChecked(w, input.examCheck));
+}
+
+export function yinAdjudicate(
+  env: SeatEnv,
+  input: { prompt: string; board: BoardView; task: TaskDispatch; challenge: ExamChallenge; criterion: Criterion },
+): Promise<{ upheld: boolean; reason: string; criterion?: Criterion }> {
+  return structured(env, 'yin.adjudicate', yinAdjudicatePrompt(input), AmendmentWire, (w) => finalizeAmendment(w, input.criterion));
 }
 
 const RulingWire = z.object({ text: z.string().min(1).describe('Your final ruling') });
@@ -124,9 +160,11 @@ export function yinRule(env: SeatEnv, input: { prompt: string; board: BoardView;
 
 export function yinReplan(
   env: SeatEnv,
-  input: { prompt: string; board: BoardView; allowed: readonly DecisionAction[]; redispatchable: readonly string[] },
+  input: { prompt: string; board: BoardView; allowed: readonly DecisionAction[]; redispatchable: readonly string[]; examCheck?: ExamCheck },
 ): Promise<YinDecision> {
-  return structured(env, 'yin.replan', yinReplanPrompt(input), YinDecisionWire, (w) => finalizeDecision(w, input.allowed, input.redispatchable));
+  return structured(env, 'yin.replan', yinReplanPrompt(input), YinDecisionWire, (w) =>
+    finalizeDecision(w, input.allowed, input.redispatchable, input.examCheck),
+  );
 }
 
 export function yinAnswer(env: SeatEnv, input: { prompt: string; board: BoardView }): Promise<AnswerDraft> {
@@ -136,8 +174,22 @@ export function yinAnswer(env: SeatEnv, input: { prompt: string; board: BoardVie
 
 /* ------------------------------- yang ------------------------------ */
 
-export function yangAssess(env: SeatEnv, input: { task: TaskDispatch; rulings: readonly Ruling[] }): Promise<AssessVerdict> {
-  return structured(env, 'yang.assess', yangAssessPrompt(input), AssessVerdict, (w) => w);
+/** The mouth: whoever executes the task assesses it first. */
+export function assessTask(env: SeatEnv, input: { task: TaskDispatch; rulings: readonly Ruling[] }): Promise<AssessVerdict> {
+  return structured(env, assessPurpose(input.task.executor), yangAssessPrompt(input), AssessVerdict, (w) => w);
+}
+
+/** After a failed verification: accept the failure, or challenge one failing criterion of the exam. */
+export function reviewFailure(env: SeatEnv, input: { task: TaskDispatch; rulings: readonly Ruling[]; report: VerifyReport }): Promise<ReviewVerdict> {
+  const failing = new Set(input.report.results.filter((r) => r.status === 'fail').map((r) => r.criterionId));
+  return structured(env, 'yang.review', reviewPrompt(input), ReviewVerdict, (w) => {
+    if (w.verdict === 'challenge' && !failing.has(w.criterionId)) {
+      throw new z.ZodError([
+        { code: 'custom', path: ['criterionId'], message: `only a failing criterion can be challenged: ${[...failing].join(', ') || 'none'}`, input: w.criterionId },
+      ]);
+    }
+    return w;
+  });
 }
 
 export type ExecuteOutcome =
@@ -158,8 +210,9 @@ export interface ExecuteInput {
   recorder: (instanceId: string) => ToolRecorder;
 }
 
-export function yangExecute(env: SeatEnv, input: ExecuteInput): Promise<ExecuteOutcome> {
-  return withInstance(env, 'yang.execute', async ({ instanceId, model, seat, signal, timeout, addUsage }) => {
+export function executeTask(env: SeatEnv, input: ExecuteInput): Promise<ExecuteOutcome> {
+  const purpose = executePurpose(input.task.executor);
+  return withInstance(env, purpose, async ({ instanceId, model, seat, signal, timeout, addUsage }) => {
     const prompt = yangExecutePrompt(input);
     const tools = yangToolDefs({ commands: input.commands, tripwires: input.task.tripwires });
     const recorded = new Set<number>();
@@ -185,7 +238,7 @@ export function yangExecute(env: SeatEnv, input: ExecuteInput): Promise<ExecuteO
           messages,
           tools,
           toolChoice: 'auto',
-          tag: `${seat}:yang.execute`,
+          tag: `${seat}:${purpose}`,
           signal,
           ...(temperature !== undefined ? { temperature } : {}),
         });

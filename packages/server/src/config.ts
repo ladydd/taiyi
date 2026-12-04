@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
 import { SeatConfig } from '@taiyi/seats';
-import { DEFAULT_BUDGETS } from '@taiyi/modes';
+import { DEFAULT_BUDGETS, MODE_IDS } from '@taiyi/modes';
 
 /*
  * taiyi.config.json. Secrets never live here: only the *name* of the environment variable that holds
@@ -15,13 +15,14 @@ const Budgets = z.strictObject({
   maxTasks: z.number().int().min(1).max(20).default(DEFAULT_BUDGETS.maxTasks),
   maxToolSteps: z.number().int().min(1).max(200).default(DEFAULT_BUDGETS.maxToolSteps),
   seatTimeoutMs: z.number().int().min(1000).max(3_600_000).default(DEFAULT_BUDGETS.seatTimeoutMs),
+  maxChallenges: z.number().int().min(0).max(5).default(DEFAULT_BUDGETS.maxChallenges),
 });
 
 export const TaiyiConfig = z.strictObject({
   seats: z.strictObject({ yin: SeatConfig, yang: SeatConfig }),
   mode: z
     .strictObject({
-      id: z.literal('dispatch-execute').default('dispatch-execute'),
+      id: z.enum(MODE_IDS).default('dispatch-execute'),
       budgets: Budgets.prefault({}),
     })
     .prefault({}),

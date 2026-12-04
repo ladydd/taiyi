@@ -181,3 +181,44 @@ taiyi-core 是 Taiyi 的后端核心。它对外提供一个接口，叫"一次�
 1. THE 仓库 SHALL 是 pnpm monorepo，包含这些包：`@taiyi/protocol`、`@taiyi/llm`、`@taiyi/dojo`、`@taiyi/gates`、`@taiyi/seats`、`@taiyi/modes`、`@taiyi/server`。
 2. THE 允许的内部依赖 SHALL 是：`dojo → protocol`；`gates → protocol`；`seats → protocol, llm`；`modes → protocol, dojo, gates, seats`；`server → protocol, dojo, modes, seats`。除此之外的内部依赖一律禁止。
 3. THE 仓库 SHALL 包含一个分层检查测试，读取每个包的 `package.json`，以及源码里的 import 语句。WHEN 出现不允许的依赖时，测试 SHALL 失败。
+
+---
+
+# 第二轮：补全 S 线
+
+## 需求 14：考卷质疑（阳对考题的申诉）
+
+**用户故事：** 作为使用者，我希望阴把考题出错时，阳能拿出理由申诉，由阴裁决是否修正，这样正确的实现不会被错误的考卷判失败，同时考生依然改不了卷。
+
+### 验收标准
+1. THE 协议 SHALL 新增两种 S 线消息：考卷质疑（`s.challenge`，阳 → 阴）和考卷裁定（`s.amend`，阴 → 阳）。
+2. WHEN 一次 verify 结果为不通过，且存在 `fail` 状态的标准，且该任务的质疑次数未达上限（`maxChallenges`，默认 1）时，THE 道场 SHALL 发起一次 `yang.review` 调用。这次调用 SHALL 只看到任务下达、裁决和 verify 报告，不提供任何工具。
+3. THE `yang.review` SHALL 输出 `accept`（承认失败）或 `challenge`（指出某一条标准有误，附理由，可选地指出用例序号和建议的期望值）。结果记为 `gate.review` 事件；质疑时另发一条 `s.challenge`。
+4. WHEN 收到 `s.challenge` 时，THE 道场 SHALL 发起 `yin.adjudicate`，由阴输出 `s.amend`：维持原判，或者给出一条修正后的标准。
+5. THE 修正后的标准 SHALL 与被质疑的标准 ID 相同、检查类型相同；只能修正被质疑且状态为 `fail` 的那一条。这些约束由代码机械地校验。
+6. WHEN 质疑成立时，THE 道场 SHALL 用修正后的考卷对同一次尝试重新 verify，不重新执行。WHEN 质疑被驳回时，THE 道场 SHALL 进入 `yin.replan`。
+7. THE 修正 SHALL 对之后的所有重派生效；回答中依据被修正标准的结论 SHALL 带上 `amended: true`。
+
+## 需求 15：考卷体检与验证强度
+
+**用户故事：** 作为使用者，我希望"✅ 已验证"的分量是可见的，而且一张明显太松或者能被考生操纵的考卷在派发前就被打回。
+
+### 验收标准
+1. THE `@taiyi/gates` SHALL 提供确定性的 `lintExam(task)`，不调用 LLM，返回错误和警告。
+2. THE 体检 SHALL 至少包含以下错误规则：没有任何可验证的标准；产出代码文件（`.ts`/`.js`/`.mjs`/`.cjs`）的任务只有存在性或结构性检查、没有行为检查（`function_cases` 或 `command`）；`command` 检查运行的脚本文件不在 fixture 里（这意味着考生能写自己的考卷）。
+3. THE 体检 SHALL 至少包含以下警告规则：`function_cases` 的用例少于 2 个。
+4. WHEN 阴在 `yin.plan` 或 `dispatch` 决策中给出的考卷有体检错误时，THE 系统 SHALL 把错误反馈给阴重出（计入结构化输出的重试次数）。警告随任务记为 `gate.lint` 事件。
+5. THE 每个标准 SHALL 有确定的验证强度：`behavioral`（`function_cases`、`command`）、`structural`（`json_schema`、`file_matches`）、`existence`（`file_exists`）、`none`（`unverifiable`）。
+6. THE 回答中每条结论 SHALL 带有 `strength`，取它所依据的、已通过的标准中最强的一级；没有通过的标准时为 `none`。
+
+## 需求 16：第二种模式：两边都执行，按验证结果对比（dual-execute）
+
+**用户故事：** 作为使用者，我希望能让阴、阳两个座位用各自的模型做同一道题，由验证之手客观比较，而不是让两个模型互相说服。
+
+### 验收标准
+1. THE 系统 SHALL 提供模式 `dual-execute`：阴出一张考卷，然后阳、阴两个座位依次各自执行同一张考卷（任务 `T1-yang`、`T1-yin`），各自有独立的工作区和新的座位实例。
+2. THE 两道门 SHALL 照常生效：每个执行者在执行前都过 `assess`（`yang.assess` / `yin.assess`），每次交付都过 verify。
+3. THE `TaskDispatch` SHALL 带有 `executor` 字段，标明由哪个座位执行；工作区按执行者区分。
+4. WHEN 两条线都完成验证后，THE 道场 SHALL 确定性地比较两者，记为 `gate.compare` 事件：先比通过的标准数；相同则比工具调用次数（少者胜）；仍相同则为平局。
+5. THE 回答中未限定任务的标准 ID SHALL 解析到胜者的任务；平局时解析到最后一个任务。
+6. THE 配置与 CLI SHALL 允许选择模式（`mode.id` 或 `--mode dual`），HTTP `POST /runs` SHALL 接受可选的 `mode` 字段。

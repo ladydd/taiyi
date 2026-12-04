@@ -3,10 +3,11 @@ import { cors } from 'hono/cors';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
 import { projectBoard } from '@taiyi/dojo';
+import { MODE_IDS } from '@taiyi/modes';
 import { isTerminal, type TaiyiEvent } from '@taiyi/protocol';
 import type { RunManager } from './runs';
 
-const StartRun = z.strictObject({ prompt: z.string().trim().min(1).max(50_000) });
+const StartRun = z.strictObject({ prompt: z.string().trim().min(1).max(50_000), mode: z.enum(MODE_IDS).optional() });
 
 export function createApp(manager: RunManager): Hono {
   const app = new Hono();
@@ -23,7 +24,7 @@ export function createApp(manager: RunManager): Hono {
     }
     const r = StartRun.safeParse(body);
     if (!r.success) return c.json({ error: r.error.issues.map((i) => `${i.path.join('.') || '(body)'}: ${i.message}`).join('; ') }, 400);
-    const { runId, done } = manager.start(r.data.prompt);
+    const { runId, done } = manager.start(r.data.prompt, r.data.mode ? { mode: r.data.mode } : {});
     done.catch(() => {}); // failures are recorded as run.failed events
     return c.json({ runId }, 201);
   });

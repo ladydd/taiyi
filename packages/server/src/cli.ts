@@ -4,15 +4,17 @@ import { loadRun, projectBoard } from '@taiyi/dojo';
 import { scripted } from '@taiyi/seats';
 import { RunManager } from './runs';
 import { ConfigError, loadConfig, parseConfig, type TaiyiConfig } from './config';
-import { DEMO_PROMPT, demoScript } from './demo';
+import { DEMO_PROMPT, demoScript, dualDemoScript } from './demo';
+import { MODE_IDS, type ModeId } from '@taiyi/modes';
 import { formatAnswer, formatEvent } from './print';
 
 const USAGE = `太一 Taiyi
 
 Usage:
-  taiyi demo                      offline walkthrough with scripted models (no API key needed)
+  taiyi demo [--mode dual]        offline walkthrough with scripted models (no API key needed)
   taiyi run "<prompt>"            run one 太极 call with the models in taiyi.config.json
   taiyi run --prompt-file <path>  same, prompt read from a UTF-8 file
+      --mode dispatch|dual        dispatch-execute (default) or dual-execute
   taiyi replay <runId>            replay a finished run from its event log
   taiyi serve                     start the HTTP + SSE server
 
@@ -34,8 +36,16 @@ function config(argv: string[]): TaiyiConfig {
   return loadConfig(resolve(repoRoot(), arg('--config', argv) ?? 'taiyi.config.json'));
 }
 
-async function runAndPrint(manager: RunManager, prompt: string): Promise<number> {
-  const { runId, done, log } = manager.start(prompt);
+function modeArg(argv: string[]): ModeId | undefined {
+  const m = arg('--mode', argv);
+  if (!m) return undefined;
+  const id = m === 'dual' ? 'dual-execute' : m === 'dispatch' ? 'dispatch-execute' : m;
+  if (!(MODE_IDS as readonly string[]).includes(id)) throw new ConfigError(`unknown mode "${m}"; use dispatch or dual`);
+  return id as ModeId;
+}
+
+async function runAndPrint(manager: RunManager, prompt: string, opts: { mode?: ModeId } = {}): Promise<number> {
+  const { runId, done, log } = manager.start(prompt, opts);
   log.subscribe(1, (e) => {
     const s = formatEvent(e);
     if (s) console.log(s);
@@ -62,8 +72,9 @@ export async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   switch (cmd) {
     case 'demo': {
-      const cfg = parseConfig({ seats: { yin: { provider: 'scripted', script: '-' }, yang: { provider: 'scripted', script: '-' } } }, repoRoot());
-      const script = demoScript();
+      const mode = modeArg(rest) ?? 'dispatch-execute';
+      const cfg = parseConfig({ seats: { yin: { provider: 'scripted', script: '-' }, yang: { provider: 'scripted', script: '-' } }, mode: { id: mode } }, repoRoot());
+      const script = mode === 'dual-execute' ? dualDemoScript() : demoScript();
       const manager = new RunManager(cfg, () => ({ yin: scripted(script, 'scripted-yin'), yang: scripted(script, 'scripted-yang') }));
       return runAndPrint(manager, DEMO_PROMPT);
     }
@@ -71,12 +82,13 @@ export async function main(argv: string[]): Promise<number> {
       const promptFile = arg('--prompt-file', rest);
       const prompt = promptFile
         ? readFileSync(resolve(repoRoot(), promptFile), 'utf8').trim()
-        : rest.filter((a, i) => !a.startsWith('--') && rest[i - 1] !== '--config').join(' ').trim();
+        : rest.filter((a, i) => !a.startsWith('--') && !['--config', '--mode'].includes(rest[i - 1] ?? '')).join(' ').trim();
       if (!prompt) {
         console.error('usage: taiyi run "<prompt>"');
         return 2;
       }
-      return runAndPrint(new RunManager(config(rest)), prompt);
+      const mode = modeArg(rest);
+      return runAndPrint(new RunManager(config(rest)), prompt, mode ? { mode } : {});
     }
     case 'replay': {
       const runId = rest[0];

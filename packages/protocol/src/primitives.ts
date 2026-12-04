@@ -11,8 +11,12 @@ export const Purpose = z.enum([
   'yin.rule',
   'yin.replan',
   'yin.answer',
+  'yin.adjudicate',
+  'yin.assess',
+  'yin.execute',
   'yang.assess',
   'yang.execute',
+  'yang.review',
 ]);
 export type Purpose = z.infer<typeof Purpose>;
 

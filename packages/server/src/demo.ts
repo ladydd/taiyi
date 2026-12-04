@@ -1,9 +1,14 @@
 import type { Script } from '@taiyi/seats';
 
 /*
- * Offline demo: the slugify walkthrough, scripted so it runs without any API key and always tells
- * the same story. Everything except the two models is real: the dojo, the S-line checks, the
- * sandboxed tools, the verifier running the code in a child process, the derived answer.
+ * Offline demos, scripted so they run without any API key and always tell the same story.
+ * Everything except the two models is real: the dojo, the S-line checks, the exam lint, the
+ * sandboxed tools, the verifier running the code in a confined child process, the derived answer.
+ *
+ * dispatch-execute: plan → clarify → ruling → buggy delivery → ❌ → yang accepts the failure →
+ *   redispatch with a lesson → fixed delivery → ❌ on one case → yang challenges that case (it
+ *   contradicts the ruling) → yin upholds and corrects it → re-verify ✅ → answer (amended).
+ * dual-execute: one exam, yang and yin both solve it, the hand compares them.
  */
 
 export const DEMO_PROMPT = '写一个 slugify 函数，把文章标题转成 URL 片段。';
@@ -28,67 +33,105 @@ function evidence(messages: { role: string; content?: unknown }[]): number[] {
   return out;
 }
 
+const CASES = [
+  { args: ['Hello World!'], expected: 'hello-world' },
+  { args: ['  多余  空格 '], expected: '多余-空格' },
+  { args: ['A -- B'], expected: 'a-b' },
+  // yin's own mistake: the ruling below keeps all Unicode letters, so accents must stay
+  { args: ['Crème Brûlée'], expected: 'creme-brulee' },
+];
+
+const TASK = {
+  goal: '实现 slugify(title: string): string，把文章标题转成 URL 片段',
+  constraints: ['只允许写 src/slugify.ts', '不允许引入依赖'],
+  criteria: [
+    { id: 'c1', description: '产物存在', check: { kind: 'file_exists', path: 'src/slugify.ts' } },
+    { id: 'c2', description: '函数用例全部通过', check: { kind: 'function_cases', module: 'src/slugify.ts', export: 'slugify', cases: CASES } },
+    { id: 'c3', description: '性能足够好', check: { kind: 'unverifiable', reason: '检查菜单里没有性能检查' } },
+  ],
+  tripwires: [{ id: 'need-dep', when: '发现必须安装依赖才能完成' }],
+};
+
+const write = (content: string) => ({ toolCalls: [{ name: 'write_file', arguments: { path: 'src/slugify.ts', content } }] });
+const deliver = (summary: string, notes?: Record<string, string>) => (req: { messages: { role: string; content?: unknown }[] }) => ({
+  toolCalls: [{ name: 'deliver', arguments: { summary, artifacts: ['src/slugify.ts'], evidence: evidence(req.messages), ...(notes ? { notes } : {}) } }],
+});
+
 export function demoScript(): Script {
   return {
-    'yin:yin.plan': [
-      respond({
-        goal: '实现 slugify(title: string): string，把文章标题转成 URL 片段',
-        constraints: ['只允许写 src/slugify.ts', '不允许引入依赖'],
-        criteria: [
-          { id: 'c1', description: '产物存在', check: { kind: 'file_exists', path: 'src/slugify.ts' } },
-          {
-            id: 'c2',
-            description: '函数用例全部通过',
-            check: {
-              kind: 'function_cases',
-              module: 'src/slugify.ts',
-              export: 'slugify',
-              cases: [
-                { args: ['Hello World!'], expected: 'hello-world' },
-                { args: ['  多余  空格 '], expected: '多余-空格' },
-                { args: ['A -- B'], expected: 'a-b' },
-              ],
-            },
-          },
-          { id: 'c3', description: '性能足够好', check: { kind: 'unverifiable', reason: '检查菜单里没有性能检查' } },
-        ],
-        tripwires: [{ id: 'need-dep', when: '发现必须安装依赖才能完成' }],
-      }),
-    ],
+    'yin:yin.plan': [respond(TASK)],
     'yang:yang.assess': [
       respond({ verdict: 'clarify', reason: '用例 2 保留了中文：是允许所有 Unicode 字母，还是只保留中文？' }),
       respond({ verdict: 'accept' }),
     ],
-    'yin:yin.rule': [respond({ text: '允许所有 Unicode 字母和数字。' })],
+    'yin:yin.rule': [respond({ text: '允许所有 Unicode 字母和数字，原样保留（包括带重音的字母）。' })],
     'yang:yang.execute': [
-      { toolCalls: [{ name: 'write_file', arguments: { path: 'src/slugify.ts', content: BUGGY } }] },
-      (req) => ({
-        toolCalls: [{ name: 'deliver', arguments: { summary: '已实现 src/slugify.ts，自测通过', artifacts: ['src/slugify.ts'], evidence: evidence(req.messages) } }],
-      }),
+      write(BUGGY),
+      deliver('已实现 src/slugify.ts，自测通过'),
       { toolCalls: [{ name: 'read_file', arguments: { path: 'src/slugify.ts' } }] },
-      { toolCalls: [{ name: 'write_file', arguments: { path: 'src/slugify.ts', content: FIXED } }] },
-      (req) => ({
-        toolCalls: [
-          {
-            name: 'deliver',
-            arguments: {
-              summary: '连续分隔符已合并为一个',
-              artifacts: ['src/slugify.ts'],
-              evidence: evidence(req.messages),
-              notes: { observation: '原实现逐字符替换，导致连续的 "-"' },
-            },
+      write(FIXED),
+      deliver('连续分隔符已合并为一个', { observation: '原实现逐字符替换，导致连续的 "-"' }),
+    ],
+    'yang:yang.review': [
+      // attempt 1: the exam is right, the code is wrong
+      respond({ verdict: 'accept' }),
+      // attempt 2: the code follows the ruling; case 4 does not
+      respond({
+        verdict: 'challenge',
+        criterionId: 'c2',
+        caseIndex: 4,
+        proposedExpected: 'crème-brûlée',
+        reason: '裁决 r1 规定"允许所有 Unicode 字母，原样保留（包括带重音的字母）"，所以 "Crème Brûlée" 应得到 "crème-brûlée"；用例 4 期望去掉重音，与裁决矛盾。',
+      }),
+    ],
+    'yin:yin.adjudicate': [
+      respond({
+        upheld: true,
+        reason: '质疑成立：用例 4 与我自己的裁决矛盾。只修正这一条期望值。',
+        criterion: {
+          id: 'c2',
+          description: '函数用例全部通过',
+          check: {
+            kind: 'function_cases',
+            module: 'src/slugify.ts',
+            export: 'slugify',
+            cases: [...CASES.slice(0, 3), { args: ['Crème Brûlée'], expected: 'crème-brûlée' }],
           },
-        ],
+        },
       }),
     ],
     'yin:yin.replan': [respond({ action: 'redispatch', taskId: 'T1', lesson: '连续的分隔符要合并成一个' }), respond({ action: 'finish' })],
     'yin:yin.answer': [
       respond({
-        text: 'slugify 已实现：标题会被转成小写，连续的非字母数字字符合并为一个 "-"，首尾的 "-" 会被去掉。',
+        text: 'slugify 已实现：标题转成小写，连续的非字母数字字符合并为一个 "-"，去掉首尾的 "-"，Unicode 字母（包括带重音的）原样保留。',
         claims: [
-          { text: 'src/slugify.ts 已实现，3 个用例全部通过', criterionIds: ['c1', 'c2'] },
+          { text: 'src/slugify.ts 已实现，4 个用例全部通过', criterionIds: ['c1', 'c2'] },
           { text: '性能足够好', criterionIds: ['c3'] },
         ],
+      }),
+    ],
+  };
+}
+
+/** dual-execute demo: the same exam, two executors; yang's version has the separator bug. */
+export function dualDemoScript(): Script {
+  const exam = {
+    ...TASK,
+    criteria: [
+      TASK.criteria[0],
+      { ...TASK.criteria[1], check: { ...TASK.criteria[1]!.check, cases: [...CASES.slice(0, 3), { args: ['Crème Brûlée'], expected: 'crème-brûlée' }] } },
+    ],
+  };
+  return {
+    'yin:yin.plan': [respond(exam)],
+    'yang:yang.assess': [respond({ verdict: 'accept' })],
+    'yang:yang.execute': [write(BUGGY), deliver('已实现 src/slugify.ts')],
+    'yin:yin.assess': [respond({ verdict: 'accept' })],
+    'yin:yin.execute': [write(FIXED), deliver('已实现 src/slugify.ts，连续分隔符合并为一个')],
+    'yin:yin.answer': [
+      respond({
+        text: '两个座位各做了一遍同一张考卷，阴的实现通过了全部用例，采用它。',
+        claims: [{ text: 'src/slugify.ts 已实现，4 个用例全部通过', criterionIds: ['c1', 'c2'] }],
       }),
     ],
   };

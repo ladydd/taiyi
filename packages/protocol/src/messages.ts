@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Criterion, Fixture, Tripwire } from './checks';
-import { Id, RelPath, SeqPointer } from './primitives';
+import { Id, RelPath, Seat, SeqPointer } from './primitives';
 
 /*
  * The S-line. Only these messages cross between yin and yang.
@@ -50,6 +50,8 @@ export type TaskBudget = z.infer<typeof TaskBudget>;
 export const TaskDispatch = z.object({
   taskId: Id,
   attempt: z.number().int().positive(),
+  /** Which seat executes this task. Mode 1: always yang. dual-execute: one task per seat. */
+  executor: Seat.default('yang'),
   goal: z.string().min(1),
   constraints: z.array(z.string()),
   criteria: z.array(Criterion).min(1),
@@ -108,3 +110,31 @@ export const Abort = z.object({
   reason: z.string().min(1).max(2000),
 });
 export type Abort = z.infer<typeof Abort>;
+
+/** Yang argues that a criterion itself is wrong (it contradicts the goal or a ruling). Yin decides. */
+export const ExamChallenge = z.object({
+  taskId: Id,
+  attempt: z.number().int().positive(),
+  criterionId: Id,
+  reason: z.string().min(1).max(4000),
+  /** For function_cases: the 1-based case the challenge is about. */
+  caseIndex: z.number().int().positive().optional(),
+  proposedExpected: z.unknown().optional(),
+});
+export type ExamChallenge = z.infer<typeof ExamChallenge>;
+
+/** Yin's verdict on a challenge: keep the exam, or replace that one criterion (same id, same check kind). */
+export const ExamAmendment = z
+  .object({
+    taskId: Id,
+    attempt: z.number().int().positive(),
+    criterionId: Id,
+    upheld: z.boolean(),
+    reason: z.string().min(1).max(4000),
+    criterion: Criterion.optional(),
+  })
+  .refine((a) => !a.upheld || (a.criterion !== undefined && a.criterion.id === a.criterionId), {
+    message: 'an upheld challenge must carry the corrected criterion with the same id',
+    path: ['criterion'],
+  });
+export type ExamAmendment = z.infer<typeof ExamAmendment>;

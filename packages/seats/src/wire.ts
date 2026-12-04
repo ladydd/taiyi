@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   CommandCheck,
+  type Criterion,
   FileExistsCheck,
   FileMatchesCheck,
   Fixture,
@@ -27,7 +28,7 @@ const JsonSchemaWire = z.object({
   schemaJson: z.string().min(2).describe('A JSON Schema, serialized as a JSON string'),
 });
 
-const CriterionWire = z.object({
+export const CriterionWire = z.object({
   id: Id,
   description: z.string().min(1),
   check: z.discriminatedUnion('kind', [FileExistsCheck, FileMatchesCheck, JsonSchemaWire, CommandCheck, FunctionCasesCheck, UnverifiableCheck]),
@@ -43,7 +44,7 @@ export const TaskBodyWire = z.object({
 });
 export type TaskBodyWire = z.infer<typeof TaskBodyWire>;
 
-export function finalizeTaskBody(w: TaskBodyWire): TaskBody {
+export function finalizeTaskBody(w: z.input<typeof TaskBodyWire> | TaskBodyWire): TaskBody {
   const criteria = w.criteria.map((c, i) => {
     if (c.check.kind !== 'json_schema') return c;
     let schema: unknown;
@@ -73,7 +74,45 @@ export const YinDecisionWire = z.discriminatedUnion('action', [
 ]);
 export type YinDecisionWire = z.infer<typeof YinDecisionWire>;
 
-export function finalizeDecision(w: YinDecisionWire, allowed: readonly DecisionAction[], redispatchable?: readonly string[]): YinDecision {
+/** A deterministic exam check injected by the caller (the runner passes the gates' lint). Returns errors. */
+export type ExamCheck = (body: TaskBody) => string[];
+
+function zodErrors(messages: string[], path: (string | number)[]): z.ZodError {
+  return new z.ZodError(messages.map((message) => ({ code: 'custom' as const, path, message, input: undefined })));
+}
+
+/** Convert, validate, then run the exam check; any error goes back to yin. */
+export function finalizeTaskBodyChecked(w: TaskBodyWire, examCheck?: ExamCheck, path: (string | number)[] = []): TaskBody {
+  const body = finalizeTaskBody(w);
+  const errors = examCheck?.(body) ?? [];
+  if (errors.length) throw zodErrors(errors.map((e) => `exam rejected: ${e}`), path);
+  return body;
+}
+
+export const AmendmentWire = z.object({
+  upheld: z.boolean().describe('true if the challenge is right and the criterion must be corrected'),
+  reason: z.string().min(1),
+  criterion: CriterionWire.optional().describe('Required when upheld: the corrected criterion, same id and same check kind'),
+});
+export type AmendmentWire = z.infer<typeof AmendmentWire>;
+
+export function finalizeAmendment(w: AmendmentWire, original: Criterion): { upheld: boolean; reason: string; criterion?: Criterion } {
+  if (!w.upheld) return { upheld: false, reason: w.reason };
+  if (!w.criterion) throw zodErrors(['an upheld challenge needs the corrected criterion'], ['criterion']);
+  if (w.criterion.id !== original.id) throw zodErrors([`the corrected criterion must keep id "${original.id}"`], ['criterion', 'id']);
+  if (w.criterion.check.kind !== original.check.kind) {
+    throw zodErrors([`the corrected criterion must keep check kind "${original.check.kind}"`], ['criterion', 'check', 'kind']);
+  }
+  const { criteria } = finalizeTaskBody({ goal: 'x', constraints: [], criteria: [w.criterion], fixtures: [], advisories: [], tripwires: [] });
+  return { upheld: true, reason: w.reason, criterion: criteria[0]! };
+}
+
+export function finalizeDecision(
+  w: YinDecisionWire,
+  allowed: readonly DecisionAction[],
+  redispatchable?: readonly string[],
+  examCheck?: ExamCheck,
+): YinDecision {
   if (!allowed.includes(w.action)) {
     throw new z.ZodError([
       { code: 'custom', path: ['action'], message: `"${w.action}" is not allowed now; choose one of: ${allowed.join(', ')}`, input: w.action },
@@ -84,6 +123,6 @@ export function finalizeDecision(w: YinDecisionWire, allowed: readonly DecisionA
       { code: 'custom', path: ['taskId'], message: `task "${w.taskId}" cannot be redispatched; redispatchable tasks: ${redispatchable.join(', ') || 'none'}`, input: w.taskId },
     ]);
   }
-  const d = w.action === 'dispatch' ? { action: 'dispatch' as const, task: finalizeTaskBody(w.task) } : w;
+  const d = w.action === 'dispatch' ? { action: 'dispatch' as const, task: finalizeTaskBodyChecked(w.task, examCheck, ['task']) } : w;
   return YinDecision.parse(d);
 }

@@ -515,6 +515,36 @@ interface ChatModel {
 - **执行器后端**：命令和 harness 的子进程启动方式抽象成 `Spawner` 接口，以后可以换成 Docker 实现。
 - **检查菜单**：注册表的 key 和协议里 `Check` 的联合类型保持一致。新增一种检查需要同时修改协议和执行器，这是有意设计的，因为检查菜单的变动就是协议的变动。
 
+## 14b. 第二轮：补全 S 线（需求 14–16）
+
+### 考卷质疑
+```
+VERIFYING ─verify ❌（有 fail，质疑次数未用完）→ REVIEWING ─review=accept→ REPLANNING
+                                               └─review=challenge → s.challenge → ADJUDICATING
+ADJUDICATING ─s.amend 成立→ VERIFYING（同一次尝试，用修正后的考卷重验，不重新执行）
+             └─s.amend 驳回→ REPLANNING
+```
+- 新的 S 线消息：`s.challenge { taskId, attempt, criterionId, reason, caseIndex?, proposedExpected? }`；`s.amend { taskId, attempt, criterionId, upheld, reason, criterion? }`。
+- `yang.review` 是阳座位上一个全新的实例，只看任务下达、裁决和 verify 报告，没有工具。它判断的是"考题和目标是否一致"，不需要看代码。
+- 有效考卷 = 任务下达里的标准 + 按顺序应用的所有成立的 `s.amend`。verify、重派、战况板、结论推导都用有效考卷。
+- 修正的机械约束（`finalizeAmendment`）：ID 相同、检查类型相同、被质疑的标准在最近一次 verify 里是 `fail`。
+- 宪法一致性：阳只是进言，"做什么"的终审权仍然在阴；修正落在日志里，回答会标出 `amended`。
+
+### 考卷体检与强度
+- `lintExam(task)` 在 gates 里，纯函数。错误通过 `yinPlan` / `yinReplan` 的 `examCheck` 回调注入到 seats 的 finalize 中，所以 seats 不需要依赖 gates。
+- "command 运行的脚本必须是 fixture"：取 `command` 检查参数里第一个不以 `-` 开头、看起来像文件（带扩展名）的参数，它必须出现在 fixture 路径里。`node -e "..."` 这种内联脚本不受此限制，因为脚本内容本身就写在考卷里。
+- 强度排序：`behavioral` > `structural` > `existence` > `none`。
+
+### dual-execute
+```
+PLANNING ─dispatch T1-yang→ ASSESSING ─…→ EXECUTING → VERIFYING ─verify→ lane: T1-yin（同一张考卷）
+   T1-yin: ASSESSING → EXECUTING → VERIFYING ─verify→ COMPARING ─gate.compare→ ANSWERING → DONE
+```
+- 两条线按顺序执行（Runner 是串行的），各自的工作区：`workspace/`（阳）和 `workspace-yin/`（阴）。
+- 异议：每条线最多一轮，裁决由出卷的阴给出。
+- 这一模式里没有重派和质疑：它要回答的问题是"同一张卷子谁做得好"。
+- 对比是纯函数 `compareLanes(board)`，Runner 只负责把结果写成 `gate.compare` 事件。
+
 ## 15. 本次与宪法 v0.2 的取舍记录
 
 | 宪法 | 本次 | 理由 |

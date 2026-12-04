@@ -1,4 +1,4 @@
-import type { Answer, Criterion, Dissent, TaiyiEvent, VerifyReport } from '@taiyi/protocol';
+import type { Answer, Comparison, Criterion, Dissent, ReviewVerdict, Seat, TaiyiEvent, VerifyReport } from '@taiyi/protocol';
 
 /*
  * The battle board: yin's explicit picture of the situation.
@@ -21,8 +21,13 @@ export interface BoardAttempt {
   suggestion?: string | null;
   tripwire?: { id: string; observation: string };
   exhausted?: 'steps' | 'timeout';
+  /** latest verification of this attempt (a re-verify after an amendment replaces it) */
   verify?: VerifyReport;
   verifySeq?: number;
+  /** every verification of this attempt, oldest first */
+  verifyHistory: { seq: number; passed: boolean }[];
+  review?: ReviewVerdict;
+  challenges: { criterionId: string; reason: string; upheld?: boolean; ruling?: string }[];
   /** seq numbers of yang.tool.result events recorded during this attempt */
   evidence: number[];
   /** evidence pointers yang cited in its delivery */
@@ -31,8 +36,13 @@ export interface BoardAttempt {
 
 export interface BoardTask {
   taskId: string;
+  executor: Seat;
   goal: string;
+  /** the effective exam: dispatched criteria with upheld amendments applied */
   criteria: Criterion[];
+  /** ids of criteria that were corrected after a challenge */
+  amended: string[];
+  lintWarnings: string[];
   attempts: BoardAttempt[];
 }
 
@@ -44,14 +54,15 @@ export interface Board {
   status: BoardStatus;
   failure?: string;
   tasks: BoardTask[];
-  used: { tasks: number; redispatch: Record<string, number> };
+  used: { tasks: number; redispatch: Record<string, number>; challenges: Record<string, number> };
   decisions: { seq: number; action: string; detail?: string }[];
+  comparison?: Comparison;
   answer?: Answer;
   lastSeq: number;
 }
 
 export function emptyBoard(): Board {
-  return { runId: '', prompt: '', status: 'running', tasks: [], used: { tasks: 0, redispatch: {} }, decisions: [], lastSeq: 0 };
+  return { runId: '', prompt: '', status: 'running', tasks: [], used: { tasks: 0, redispatch: {}, challenges: {} }, decisions: [], lastSeq: 0 };
 }
 
 function latest(board: Board, taskId: string | undefined): BoardAttempt | undefined {
@@ -73,10 +84,21 @@ export function reduceBoard(prev: Board, e: TaiyiEvent): Board {
       const p = e.payload;
       let t = b.tasks.find((x) => x.taskId === p.taskId);
       if (!t) {
-        t = { taskId: p.taskId, goal: p.goal, criteria: p.criteria, attempts: [] };
+        t = { taskId: p.taskId, executor: p.executor, goal: p.goal, criteria: p.criteria, amended: [], lintWarnings: [], attempts: [] };
         b.tasks.push(t);
+      } else {
+        t.criteria = p.criteria; // a redispatch carries the effective exam
       }
-      t.attempts.push({ attempt: p.attempt, dispatchSeq: e.seq, lesson: p.lesson, outcome: 'pending', dissents: [], evidence: [] });
+      t.attempts.push({
+        attempt: p.attempt,
+        dispatchSeq: e.seq,
+        lesson: p.lesson,
+        outcome: 'pending',
+        dissents: [],
+        verifyHistory: [],
+        challenges: [],
+        evidence: [],
+      });
       b.used.tasks = b.tasks.length;
       b.used.redispatch[p.taskId] = t.attempts.length - 1;
       break;
@@ -130,9 +152,44 @@ export function reduceBoard(prev: Board, e: TaiyiEvent): Board {
       if (a) {
         a.verify = e.payload;
         a.verifySeq = e.seq;
+        a.verifyHistory.push({ seq: e.seq, passed: e.payload.passed });
       }
       break;
     }
+    case 'gate.review': {
+      const a = latest(b, e.payload.taskId);
+      if (a) a.review = e.payload.verdict;
+      break;
+    }
+    case 's.challenge': {
+      const a = latest(b, e.payload.taskId);
+      a?.challenges.push({ criterionId: e.payload.criterionId, reason: e.payload.reason });
+      b.used.challenges[e.payload.taskId] = (b.used.challenges[e.payload.taskId] ?? 0) + 1;
+      break;
+    }
+    case 's.amend': {
+      const p = e.payload;
+      const t = b.tasks.find((x) => x.taskId === p.taskId);
+      const a = latest(b, p.taskId);
+      const ch = a?.challenges.find((x) => x.criterionId === p.criterionId && x.upheld === undefined);
+      if (ch) {
+        ch.upheld = p.upheld;
+        ch.ruling = p.reason;
+      }
+      if (t && p.upheld && p.criterion) {
+        t.criteria = t.criteria.map((c) => (c.id === p.criterionId ? p.criterion! : c));
+        if (!t.amended.includes(p.criterionId)) t.amended.push(p.criterionId);
+      }
+      break;
+    }
+    case 'gate.lint': {
+      const t = b.tasks.find((x) => x.taskId === e.payload.taskId);
+      if (t) t.lintWarnings.push(...e.payload.warnings);
+      break;
+    }
+    case 'gate.compare':
+      b.comparison = e.payload;
+      break;
     case 'yin.decision': {
       const d = e.payload.decision;
       const detail =

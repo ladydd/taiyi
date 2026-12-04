@@ -2,12 +2,14 @@ import { z } from 'zod';
 import {
   Abort,
   Dissent,
+  ExamAmendment,
+  ExamChallenge,
   Ruling,
   TaskDelivery,
   TaskDispatch,
   TripwireReport,
 } from './messages';
-import { Answer, AssessVerdict, VerifyReport, YinDecision } from './outcomes';
+import { Answer, AssessVerdict, Comparison, ReviewVerdict, VerifyReport, YinDecision } from './outcomes';
 import { Actor, Id, Purpose, Seat } from './primitives';
 
 const Usage = z.object({
@@ -65,6 +67,11 @@ export const PAYLOADS = {
     reason: z.enum(['steps', 'timeout']),
   }),
   'gate.verify': VerifyReport,
+  'gate.review': z.object({ taskId: Id, attempt: z.number().int().positive(), verdict: ReviewVerdict }),
+  's.challenge': ExamChallenge,
+  's.amend': ExamAmendment,
+  'gate.lint': z.object({ taskId: Id, warnings: z.array(z.string()) }),
+  'gate.compare': Comparison,
   'yin.decision': z.object({ decision: YinDecision }),
   's.abort': Abort,
   'dojo.violation': z.object({ state: z.string(), kind: z.string(), message: z.string() }),
@@ -85,6 +92,8 @@ export const SLINE_KINDS = [
   's.tripwire',
   's.dissent',
   's.ruling',
+  's.challenge',
+  's.amend',
   's.abort',
 ] as const satisfies readonly EventKind[];
 export type SLineKind = (typeof SLINE_KINDS)[number];

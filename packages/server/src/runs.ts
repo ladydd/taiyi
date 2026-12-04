@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { FrozenEventLog, JsonlEventLog, loadRun, newRunId, projectBoard, type Board, type EventLog } from '@taiyi/dojo';
-import { Runner, dispatchExecute } from '@taiyi/modes';
+import { Runner, createMode, type ModeId } from '@taiyi/modes';
 import { buildSeatModels, type ChatModel } from '@taiyi/seats';
 import type { Seat } from '@taiyi/protocol';
 import { configSnapshot, type TaiyiConfig } from './config';
@@ -28,14 +28,14 @@ export class RunManager {
     return join(this.cfg.dataDir, 'runs');
   }
 
-  start(prompt: string): { runId: string; done: Promise<Board>; log: EventLog } {
+  start(prompt: string, opts: { mode?: ModeId } = {}): { runId: string; done: Promise<Board>; log: EventLog } {
     const runId = newRunId();
     const runDir = join(this.runsDir(), runId);
     const log = new JsonlEventLog(runDir, runId);
     const runner = new Runner({
       prompt,
       log,
-      mode: dispatchExecute(this.cfg.mode.budgets),
+      mode: createMode(opts.mode ?? this.cfg.mode.id, this.cfg.mode.budgets),
       models: this.makeModels(),
       runDir,
       commands: this.cfg.yang.commands,
