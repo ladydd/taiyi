@@ -13,7 +13,9 @@
     "test:e2e": "pnpm --filter @taiyi/viz e2e",
     "taiyi": "tsx packages/server/src/cli.ts",
     "demo": "tsx packages/server/src/cli.ts demo",
-    "serve": "tsx packages/server/src/cli.ts serve"
+    "serve": "tsx packages/server/src/cli.ts serve",
+    "migrate": "tsx apps/migrate/src/cli.ts",
+    "incident": "tsx apps/incident/src/cli.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

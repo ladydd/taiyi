@@ -12,6 +12,8 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@taiyi/app-incident": "workspace:*",
+    "@taiyi/app-migrate": "workspace:*",
     "@taiyi/dojo": "workspace:*",
     "@taiyi/protocol": "workspace:*",
     "@taiyi/seats": "workspace:*",

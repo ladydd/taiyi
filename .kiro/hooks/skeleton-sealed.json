@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Skeleton is sealed: guard packages/",
+      "trigger": "PostFileSave",
+      "description": "When a file under packages/ is saved, remind the agent that the skeleton is sealed at 978713d for the Skeleton Crew entry, and that layering (P8) must be re-checked.",
+      "matcher": "[\\\\/]packages[\\\\/]",
+      "action": {
+        "type": "agent",
+        "prompt": "A file under packages/ was just changed. The skeleton is sealed at commit 978713d: applications must be built in apps/ without touching packages/ (git diff 978713d -- packages/ must stay empty). Unless the user explicitly asked for a skeleton change, revert it and make the change in the app layer instead. If the change is intended, run scripts/check-layers.test.ts (pnpm.cmd test) before going on: @taiyi/gates must never reach @taiyi/llm, the skeleton must never import an app."
+      }
+    }
+  ]
+}

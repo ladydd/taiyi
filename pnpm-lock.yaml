@@ -24,8 +24,44 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(tsx@4.23.15))
 
+  apps/incident:
+    dependencies:
+      '@taiyi/modes':
+        specifier: workspace:*
+        version: link:../../packages/modes
+      '@taiyi/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@taiyi/seats':
+        specifier: workspace:*
+        version: link:../../packages/seats
+      '@taiyi/server':
+        specifier: workspace:*
+        version: link:../../packages/server
+
+  apps/migrate:
+    dependencies:
+      '@taiyi/modes':
+        specifier: workspace:*
+        version: link:../../packages/modes
+      '@taiyi/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@taiyi/seats':
+        specifier: workspace:*
+        version: link:../../packages/seats
+      '@taiyi/server':
+        specifier: workspace:*
+        version: link:../../packages/server
+
   apps/viz:
     dependencies:
+      '@taiyi/app-incident':
+        specifier: workspace:*
+        version: link:../incident
+      '@taiyi/app-migrate':
+        specifier: workspace:*
+        version: link:../migrate
       '@taiyi/dojo':
         specifier: workspace:*
         version: link:../../packages/dojo

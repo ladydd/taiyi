@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AppNav } from './apps/Shell';
 import { Header } from './components/Header';
 import { TaijiStage } from './components/TaijiStage';
 import { YinPanel } from './components/YinPanel';
@@ -56,6 +57,7 @@ export function App() {
 
   return (
     <div className={`app view-${view}`}>
+      <AppNav current="core" />
       <Header
         recordings={recordings}
         selected={selected}

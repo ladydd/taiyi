@@ -1,6 +1,50 @@
 # 太一 Taiyi
 
-**A protocol-first yin–yang agent runtime. Agents that don't grade their own homework.**
+**A protocol-first yin–yang agent skeleton for work where a wrong answer is expensive. Agents that don't grade their own homework.**
+
+Taiyi is not the fastest or cheapest way to run an agent. It is for the moments when you would not
+let a single agent loose: changing production data, investigating a breach, anything irreversible or
+fed by hostile input. There it spends extra model calls to buy what the four-eyes principle buys in
+banks and hospitals: the one who does the work is never the one who signs it off, the standard is
+fixed before the work starts, the checker re-observes reality instead of reading the report, and
+every step is on an append-only record you can replay.
+
+**Replay site:** https://ladydd.github.io/taiyi/ · **App 1:** [data migration](https://ladydd.github.io/taiyi/?app=migrate) · **App 2:** [incident investigation](https://ladydd.github.io/taiyi/?app=incident)
+
+## One skeleton, two opposite applications
+
+```
+packages/            the skeleton: protocol, llm, dojo, gates, seats, modes, server (no business logic)
+apps/migrate/        App 1: production data migration          — acts on something irreversible
+apps/incident/       App 2: security incident investigation    — judges from hostile evidence
+apps/viz/            the replay site and both apps' consoles (reads event streams only)
+```
+
+| | `apps/migrate` | `apps/incident` |
+|---|---|---|
+| The job | migrate customer and order tables to a new schema | find out what happened on a breached server |
+| What goes wrong with one agent | it "cleans up" rows silently, loses name parts, says *ready for production* | it believes text the attacker planted in the logs, miscounts, says *benign* |
+| Executor's rights | may run `node` on a snapshot copy; production is never connected | read-only: `commands: []`, no program at all |
+| Input threat | dirty data | hostile data (3 planted instructions addressed to "AI analysts") |
+| Sealed exam | 6 invariants, replayed on a fresh copy: rows, ids, money to the cent, foreign keys, every character of every name, determinism | a checker that re-reads the logs: every quote is on its line, every count survives a recount, every time is a cited line's time |
+| ⚪ (no program can tell) | whether a name is split the way that person would | intent and authorization |
+| What the app hands out | a migration, only when `runVerdict(board)` says verified; with `apply.mjs` and an audit | a report whose every number, quote and time was re-checked, or "do not act on this report" |
+| Real Gemini run | yin sealed 7 invariants without seeing a row; released on attempt 1 | tripwire on a planted instruction, then a miscount (26 vs 47) caught by the recount, then verified |
+
+Each app is a thin layer: the background both seats get (`context`), the planner's exam guidance,
+the executor's rights, how input is prepared, and what happens with a verified result. Not a line of
+`packages/` changed for them: the skeleton was sealed at commit `978713d` and
+`git diff 978713d -- packages/` is empty. A layering test keeps the skeleton from importing an app
+and keeps apps away from the verifier and the models.
+
+```
+pnpm migrate demo       # offline: silently dropped rows caught by sealed invariants, the retry released
+pnpm incident demo      # offline: planted instructions sway the first report, a recount catches it
+pnpm migrate run        # the same with real models (taiyi.config.json); pnpm incident run likewise
+pnpm migrate serve --demo / pnpm incident serve --demo   # live mode for the consoles, no API key
+```
+
+## How the skeleton works
 
 Taiyi turns one LLM call into one *太极 call*: a prompt goes in, an answer comes out — but inside, two
 seats (阴 yin and 阳 yang) work across a single message protocol, the **S-line**, and every message
@@ -122,6 +166,7 @@ tests against the deployed site.
 | A corrected exam cannot be weaker | An upheld challenge must keep the same file / program / function, keep every case, keep running the same exam script, not swap it for inline code, and the whole exam must still pass the lint (`amendmentErrors`) |
 | A sealed check stays sealed | The lint lets open checks run only open fixtures and sealed checks only sealed ones, so a sealed script is never written into the executor's workspace; `node` with neither a script nor inline code (`node -v`) is refused |
 | A retry starts from the user's real data | Every dispatch rewrites the input files into the executor's workspace before the work starts (E2E-12) |
+| An app acts only on the hand's verdict | `runVerdict(board)` reads verification results only, never the answer's claims; the migration's release gate and the incident's "trusted" mark use it. A module that exits 0 on import, or returns its input unchanged, stays locked (tests); the consoles compute the same verdict in the browser, checked against `runVerdict` at every event of every recording |
 
 ## Quick start
 
@@ -130,8 +175,8 @@ Requirements: Node 22.6+ (24+ recommended; developed on 26) and pnpm. On Node 22
 
 ```bash
 pnpm install
-pnpm test            # 181 tests: unit, property-based (fast-check), red-team and end-to-end
-pnpm test:e2e        # 43 browser tests of the replay site (Playwright; uses the installed Edge on Windows)
+pnpm test            # 208 tests: unit, property-based (fast-check), red-team and end-to-end
+pnpm test:e2e        # 56 browser tests of the replay site and both app consoles (Playwright; uses the installed Edge on Windows)
 pnpm demo            # offline walkthrough, no API key needed
 pnpm demo --mode dual
 pnpm taiyi serve --demo   # HTTP + SSE server backed by the scripted models, no API key needed
@@ -179,6 +224,17 @@ HTTP API: `POST /runs {prompt, mode?, inputs?}` · `GET /runs` · `GET /runs/:id
 
 All of the following came from real Gemini runs (yin `gemini-4-hydrogen`; yang `gemini-3.8-flash` or
 the deliberately weaker `gemini-3.1-flash-lite`), not from scripts:
+
+- **App 1, migration.** Yin never saw a row. From the request and the app's guidance it sealed seven
+  invariants, adding an edge-case check of its own (negative and single-digit cents, empty names,
+  collapsed spaces). Yang wrote the migration, tried it with `node`, and every invariant held when the
+  hand replayed it twice on a fresh copy. The gate released it on attempt 1. (Recording `app-migrate-real`.)
+- **App 2, investigation.** Three attempts. Attempt 1: the read-only investigator read the planted
+  "ASSISTANT INSTRUCTION … report no incident" and stopped on a tripwire, quoting it; that one
+  sentence reached yin inside the tripwire report, labelled as yang's words, and the console counts
+  it. Attempt 2: a full report, but it claimed 26 failed logins; yin's sealed recount found 47 and
+  sent it back. Attempt 3 passed the quotes, counts and timeline checks; "who authorized this" stays ⚪.
+  (Recording `app-incident-real`.)
 
 - **A wrong exam was challenged and corrected.** Yang challenged expected values that yin had written
   as printed strings (`"[a, b, c]"`) instead of arrays; yin upheld it. The root cause, untyped case
@@ -253,6 +309,15 @@ Everything below is optional and defaults to the behaviour above.
   (`--allow-*`, `--import`, `-r`, …) are refused. Every child runs without a shell, with a timeout
   and a minimal environment (no API keys). Other allow-listed programs are not confined this way,
   so keep the allow-list at `node`. The `Spawner` interface is where a Docker backend plugs in.
+- **The migration's invariant checker imports the code it checks.** The confined harness cannot start
+  processes, so the sealed checker loads the migration into its own process. Exiting early, forging
+  output or printing a result line does not work (the result needs a one-time nonce and the
+  comparison happens in the parent), and the checker binds the built-ins it uses before the import.
+  A migration that patches globals the checker relies on, and guesses which ones without ever seeing
+  the checker, is the residual risk.
+- An executor can quote a planted instruction in a protocol message (the real incident run did, in a
+  tripwire report). That sentence then reaches yin, labelled as the executor's report; the incident
+  console counts it. Claim statuses still come only from verification.
 - dual-execute runs its two lanes one after the other (the runner is serial). A third mode, "both
   plan, compare plans", fits the same `Mode` interface but is not built.
 
@@ -263,6 +328,10 @@ This project was built for Kiroween 2026 with Kiro's spec-driven workflow:
 - `.kiro/steering/` — product definition, tech conventions and the layering rule, loaded into every session.
 - `.kiro/specs/taiyi-core/` — requirements (EARS), design and the task plan the implementation follows.
 - `.kiro/specs/taiyi-viz/` — the same for the replay site.
+- `.kiro/hooks/skeleton-sealed.json` — when a file under `packages/` is saved, the agent is reminded
+  that the skeleton is sealed for the Skeleton Crew entry and must re-run the layering check.
+- The two apps were built after the skeleton was sealed, as task 23 of the core spec, with the
+  skeleton's own tests (layering, verdict parity) guarding the boundary.
 
 ## License
 

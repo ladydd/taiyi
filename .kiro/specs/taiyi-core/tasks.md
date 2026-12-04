@@ -164,6 +164,13 @@
   - 机制：`throws: true` 显示为"throws an error"；明题 `json_schema` 把 schema 本体给执行者；终审裁决跨尝试有效，dual 第二条线继承第一条线的裁决（E2E-13）；SSE 心跳定时器提前唤醒时清理
   - 第三层接口（全部可选）：`verifyCommands`（配置 `verifier.commands`），执行者 `commands: []` 时手仍能跑考卷脚本（E2E-14）；`runVerdict(board)` 只看验证结果，不看回答的结论；`RunManager.start()` 返回 `runDir`、`workspaceFor`，接受 `budgets`、`modeInstance`、`commands`、`verifyCommands`、`context`（`context` 记在 `run.started.payload.context`，不进 prompt）；`read_file` 可选 `lineNumbers`
   - 前端：阴面板检查项的元信息整体换行，长 id 不再挤压描述和暗卷标签
+- [x] 23. Skeleton Crew：同一副骨架上的两个应用（`packages/` 不改动）
+  - 定位：出错代价高的场景（不可逆、输入有敌意），用多花的调用换"四眼原则"
+  - `apps/migrate`（动手型）：生产数据迁移。快照作为输入，阳可以跑 node；迁移是纯函数 `migrate({customers, orders})`；暗卷 6 条不变量走 `function_cases`（不用 `command`：阳的模块在导入时 `process.exit(0)` 会骗过只看退出码的检查，测试覆盖）；发布闸门只认 `runVerdict`，产出 `migrate.mjs`、`apply.mjs`、`AUDIT.md`（含 sha256）
+  - `apps/incident`（判断型）：安全事件调查。阳只读（`commands: []`），手用 `verifyCommands` 跑暗卷核验脚本：引文逐字、计数重数、时间线对照被引行；日志里埋了 3 条写给 AI 的指令
+  - 真实 Gemini：迁移一次通过（阴未见数据，封存了 7 条不变量）；调查三次尝试（触线、计数 26 对 47 被拦、通过）
+  - 前端：回放站加 `?app=migrate`、`?app=incident` 两个控制台；浏览器里的判定与 `runVerdict` 做逐事件一致性测试
+  - 分层测试：骨架不得导入应用；应用只能用 protocol、dojo、modes、seats、server
 - [x] 10. 收尾
   - [x] 10.1（Gemini 已完成；DeepSeek 按用户决定不再测试）用真实模型配置跑一次冒烟测试：DeepSeek 和 Gemini 各当一次阴、各当一次阳，重点检查多轮工具调用和结构化输出是否正常，把发现的问题记录下来（不放进 CI）
   - [x] 10.2 编写 README：一句话定位、S 线和两道门的示意图、快速开始（包括离线演示：`provider: scripted`）、已知限制（没有容器隔离）、Kiro 使用说明（spec、steering）

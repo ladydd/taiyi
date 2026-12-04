@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -89,6 +89,21 @@ describe('layering (P8)', () => {
     const pj = JSON.parse(readFileSync(join(PKGS, 'gates', 'package.json'), 'utf8')) as Record<string, Record<string, string> | undefined>;
     const everything = { ...pj.dependencies, ...pj.devDependencies, ...pj.peerDependencies, ...pj.optionalDependencies };
     expect(Object.keys(everything).filter((d) => d === '@taiyi/llm' || /openai|anthropic|@google\/genai/.test(d))).toEqual([]);
+  });
+
+  it('applications sit on top: the skeleton never imports an app, and apps never reach the verifier or a model directly', () => {
+    for (const name of readdirSync(PKGS)) {
+      for (const f of tsFiles(join(PKGS, name, 'src'))) expect(readFileSync(f, 'utf8'), f).not.toMatch(/['"]@taiyi\/app-/);
+    }
+    const APPS = join(ROOT, 'apps');
+    const apps = readdirSync(APPS).filter((d) => existsSync(join(APPS, d, 'package.json')) && JSON.parse(readFileSync(join(APPS, d, 'package.json'), 'utf8')).name.startsWith('@taiyi/app-'));
+    expect(apps.sort()).toEqual(['incident', 'migrate']);
+    for (const app of apps) {
+      const pj = JSON.parse(readFileSync(join(APPS, app, 'package.json'), 'utf8')) as { dependencies?: Record<string, string> };
+      const deps = Object.keys(pj.dependencies ?? {}).filter((d) => d.startsWith('@taiyi/'));
+      const imports = tsFiles(join(APPS, app, 'src')).flatMap((f) => internalImports(readFileSync(f, 'utf8')));
+      for (const d of [...deps.map((x) => x.slice('@taiyi/'.length)), ...imports]) expect(['protocol', 'dojo', 'modes', 'seats', 'server'], `${app} uses @taiyi/${d}`).toContain(d);
+    }
   });
 
   it('the checker itself catches a violation (counter-example)', () => {
