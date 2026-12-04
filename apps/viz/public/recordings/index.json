@@ -20,7 +20,7 @@
     "blurb": "离线脚本演示完整的一圈：澄清、裁决、阳交付有 bug 的代码被手拦下、阳承认失败、带教训重派、阴自己的考题与裁决矛盾、阳质疑、阴修正考卷、同一次尝试重验通过。",
     "blurb_en": "Scripted walkthrough of every gate: clarify, ruling, a buggy delivery caught by the hand, retry with a lesson, then a wrong exam case challenged by yang and corrected by yin.",
     "file": "demo-challenge.jsonl",
-    "source": "0mx92u822-9882eb0d",
+    "source": "0mx95zpu1-f60adef0",
     "events": 54
   },
   {
@@ -44,7 +44,7 @@
     "blurb": "同一张考卷，阳和阴各做一遍，验证之手按结果比较。",
     "blurb_en": "One exam, both seats solve it, the hand compares the results.",
     "file": "demo-dual.jsonl",
-    "source": "0mx92ua0e-866d90c2",
+    "source": "0mx95zsc9-255f1215",
     "events": 32
   },
   {
@@ -116,7 +116,7 @@
     "blurb": "离线脚本。阳第一次\"清理\"了没有名字的客户（连同他的订单），把中间名也丢了，然后说\"可以上生产\"。手在一份全新的副本上重放迁移，暗卷不变量当场拦下；第二次每一行、每一分钱、每个字都在，闸门才打开。",
     "blurb_en": "Offline, scripted. The first migration \"cleans up\" the customer with no name, together with their orders, drops middle names, and says it is ready for production. The hand replays it on a fresh copy and the sealed invariants catch it. The second keeps every row, every cent and every character, and only then does the gate open.",
     "file": "app-migrate-demo.jsonl",
-    "source": "0mx93ig3b-69de0831",
+    "source": "0mx95h7uo-2bbe8d56",
     "events": 45
   },
   {
@@ -125,11 +125,11 @@
     "title": "迁移 · 真实 Gemini",
     "title_en": "migration: real Gemini",
     "real": true,
-    "blurb": "真实 Gemini。阴没看过一行数据，按要求封存了 7 条不变量（自己多加了一条边界用例）；阳第一次就写对，全部不变量在新副本上通过，迁移才被放行。",
-    "blurb_en": "Real Gemini. Yin never saw a row; from the request alone it sealed seven invariants (adding an edge-case check of its own). Yang got it right first time; every invariant held on a fresh copy, and only then was the migration released.",
+    "blurb": "真实 Gemini，300 个客户、1,200 个订单。阴没看过一行数据，封存了 6 条不变量，并留了两个明题例子（其中一个专门测单字名、空名、零和小额负数）。阳用 node 自测后交付，第一次就通过；全部不变量在新副本上成立，迁移才被放行。",
+    "blurb_en": "Real Gemini, on 300 customers and 1,200 orders. Yin never saw a row; it sealed six invariants and kept two open examples, one of them for edge cases (single-word and empty names, zero and small negative cents). Yang tested its migration with node, delivered, and passed on the first attempt: every invariant held on a fresh copy, and only then was it released.",
     "file": "app-migrate-real.jsonl",
-    "source": "0mx92236r-f80e57d8",
-    "events": 33
+    "source": "0mx95hgq1-6311b1e3",
+    "events": 41
   },
   {
     "id": "app-incident-demo",

@@ -134,7 +134,7 @@ function evidence(messages: { role: string; content?: unknown }[]): number[] {
   return out;
 }
 
-const INVARIANT_NAMES = [
+export const INVARIANT_NAMES = [
   ['rows', 'every customer and every order survives'],
   ['ids', 'every id is still there, none invented'],
   ['money', 'every balance and amount equals the original, to the cent'],
@@ -143,11 +143,11 @@ const INVARIANT_NAMES = [
   ['deterministic', 'two runs on the same snapshot give the same result'],
 ] as const;
 
-const EXAMPLE = {
+export const EXAMPLE = {
   customers: [{ id: 'x1', full_name: 'Ada Lovelace', email: 'ada@example.com', balance_cents: 1234, created_at: '2021-01-01T09:00:00Z' }],
   orders: [{ id: 'y1', customer_id: 'x1', amount_cents: 500, status: 'paid' }],
 };
-const EXAMPLE_OUT = {
+export const EXAMPLE_OUT = {
   customers: [{ id: 'x1', given_name: 'Ada', family_name: 'Lovelace', email: 'ada@example.com', balance: '12.34', created_at: '2021-01-01T09:00:00Z' }],
   orders: [{ id: 'y1', customer_id: 'x1', amount: '5.00', status: 'paid' }],
 };

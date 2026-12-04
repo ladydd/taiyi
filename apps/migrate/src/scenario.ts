@@ -33,33 +33,64 @@ const LANDMINES: [string, number][] = [
   ['Ludwig van Beethoven', 10],
 ];
 
-const ORDINARY = [
-  'Alan Turing', 'Katherine Johnson', 'Linus Torvalds', 'Margaret Hamilton', 'Dennis Ritchie', 'Barbara Liskov',
-  'Ken Thompson', 'Frances Allen', 'Tim Berners-Lee', 'Radia Perlman', 'Donald Knuth', 'Hedy Lamarr',
-  'Edsger Dijkstra', 'Annie Easley', 'John McCarthy', 'Shafi Goldwasser', 'Leslie Lamport', 'Adele Goldberg',
-  'Niklaus Wirth', 'Karen Spärck Jones', 'Vint Cerf',
+/** More rows of the same kinds, spread through the table the way real data has them. */
+const MORE_LANDMINES = [
+  'María José García López', 'Prince', '   ', 'Nguyễn Thị Minh Khai', 'Smith,  Anna   Marie', '李', 'Jean-Luc Picard',
+  "O'Brien, Miles", 'Björk', '欧阳 修', 'Dr. Martin Luther King Jr.', 'von Neumann, John', '  Ada  ', 'Mary  Ann', 'Ng',
 ];
+
+const FIRST = ['Alan', 'Katherine', 'Linus', 'Margaret', 'Dennis', 'Barbara', 'Ken', 'Frances', 'Tim', 'Radia', 'Donald', 'Hedy',
+  'Edsger', 'Annie', 'John', 'Shafi', 'Leslie', 'Adele', 'Niklaus', 'Karen', 'Vint', 'Grace', 'Claude', 'Sophie', 'Ravi', 'Mei',
+  'Olga', 'Tomás', 'Aisha', 'Kenji', 'Ingrid', 'Pedro', 'Fatima', 'Lars', 'Yuki', 'Amara'];
+const LAST = ['Turing', 'Johnson', 'Torvalds', 'Hamilton', 'Ritchie', 'Liskov', 'Thompson', 'Allen', 'Berners-Lee', 'Perlman',
+  'Knuth', 'Lamarr', 'Dijkstra', 'Easley', 'McCarthy', 'Goldwasser', 'Lamport', 'Goldberg', 'Wirth', 'Cerf', 'Shannon',
+  'Wilson', 'Patel', 'Chen', 'Ivanova', 'Silva', 'Okafor', 'Tanaka', 'Larsen', 'Moreno', 'Haddad', 'Nielsen', 'Sato', 'Diallo'];
+
+export const CUSTOMERS = 300;
+export const ORDERS = 1200;
 
 const pad = (n: number, w = 3) => String(n).padStart(w, '0');
 
+/** A small deterministic generator: the same snapshot on every machine, every run. */
+function rng(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 2 ** 32;
+  };
+}
+
 export function snapshot(): { customers: Customer[]; orders: Order[] } {
-  const names: [string, number][] = [...LANDMINES, ...ORDINARY.map((n, i): [string, number] => [n, ((i * 7919) % 250_000) + 99])];
+  const rand = rng(20261203);
+  const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)]!;
+  const names: [string, number][] = [...LANDMINES];
+  let extra = 0;
+  while (names.length < CUSTOMERS) {
+    // every 18th row is another kind of trouble; the rest are ordinary, some with a middle name
+    if (names.length % 18 === 0 && extra < MORE_LANDMINES.length) {
+      names.push([MORE_LANDMINES[extra++]!, Math.floor(rand() * 9) - 4]);
+      continue;
+    }
+    const middle = rand() < 0.12 ? ` ${pick(FIRST)}` : '';
+    const balance = rand() < 0.05 ? -Math.floor(rand() * 20_000) : Math.floor(rand() * 400_000);
+    names.push([`${pick(FIRST)}${middle} ${pick(LAST)}`, balance]);
+  }
   const customers = names.map(([full_name, balance_cents], i): Customer => {
-    const local = full_name.trim().toLowerCase().replace(/[^a-z]+/g, '.').replace(/^\.|\.$/g, '') || `customer${i + 1}`;
+    const local = full_name.trim().toLowerCase().replace(/[^a-z]+/g, '.').replace(/^\.|\.$/g, '') || 'customer';
     return {
       id: `c${pad(i + 1)}`,
       full_name,
-      email: `${local}@example.com`,
+      email: `${local}.${i + 1}@example.com`,
       balance_cents,
-      created_at: `2021-${pad((i % 12) + 1, 2)}-${pad((i % 27) + 1, 2)}T09:00:00Z`,
+      created_at: `20${20 + (i % 6)}-${pad((i % 12) + 1, 2)}-${pad((i % 27) + 1, 2)}T09:00:00Z`,
     };
   });
-  const statuses: Order['status'][] = ['paid', 'paid', 'refunded', 'pending'];
+  const statuses: Order['status'][] = ['paid', 'paid', 'paid', 'refunded', 'pending'];
   const orders: Order[] = [];
-  for (let i = 0; i < 48; i++) {
-    // every third order belongs to a landmine row, so dropping one orphans or loses orders
-    const owner = i % 3 === 0 ? customers[(i / 3) % LANDMINES.length]! : customers[LANDMINES.length + (i % ORDINARY.length)]!;
-    orders.push({ id: `o${pad(i + 1, 4)}`, customer_id: owner.id, amount_cents: ((i * 2654435761) % 90_000) + 1, status: statuses[i % statuses.length]! });
+  for (let i = 0; i < ORDERS; i++) {
+    // every tenth order belongs to a row that migrations trip over, so dropping one loses orders too
+    const owner = i % 10 === 0 ? customers[(i / 10) % LANDMINES.length]! : customers[Math.floor(rand() * customers.length)]!;
+    orders.push({ id: `o${pad(i + 1, 4)}`, customer_id: owner.id, amount_cents: Math.floor(rand() * 250_000) + 1, status: statuses[i % statuses.length]! });
   }
   return { customers, orders };
 }
