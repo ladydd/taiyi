@@ -114,8 +114,8 @@ Requirements: Node 22.6+ (24+ recommended; developed on 26) and pnpm. On Node 22
 
 ```bash
 pnpm install
-pnpm test            # 116 tests: unit, property-based (fast-check) and end-to-end
-pnpm test:e2e        # 25 browser tests of the replay site (Playwright; uses the installed Edge on Windows)
+pnpm test            # 146 tests: unit, property-based (fast-check), red-team and end-to-end
+pnpm test:e2e        # 38 browser tests of the replay site (Playwright; uses the installed Edge on Windows)
 pnpm demo            # offline walkthrough, no API key needed
 pnpm demo --mode dual
 pnpm taiyi serve --demo   # HTTP + SSE server backed by the scripted models, no API key needed
