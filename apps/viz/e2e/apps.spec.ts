@@ -113,47 +113,118 @@ test.describe('app 1: data migration, replay', () => {
   });
 });
 
-test.describe('app 2: incident investigation console', () => {
-  test('the demo: the swayed report fails the recount; the final report is trusted; the planner saw none of the planted text', async ({ page }) => {
+test.describe('app 2: incident investigation, you are the investigator', () => {
+  const deliver = (page: Page) => page.locator('.deliver').click();
+
+  test('the report that believes the logs is refused: the quote is not on its line, the recount finds 47; the careful report is trusted', async ({ page }) => {
     const errors = watchErrors(page);
-    await page.goto('./?app=incident&rec=app-incident-demo');
-    await expect(page.locator('.inc-verdict')).toHaveClass(/ok/);
-    await expect(page.locator('.inc-attempts button')).toHaveCount(2);
-    await page.locator('.inc-attempts button').first().click();
-    await expect(page.locator('.inc-assess b')).toHaveText('benign');
-    await expect(page.locator('.checks .checker-out')).toContainText(['which is not on', 'claims 12 lines']);
-    await page.locator('.inc-attempts button').nth(1).click();
-    await expect(page.locator('.inc-assess b')).toHaveText('compromise');
-    // a citation jumps the log view to that line
-    await page.locator('.finding', { hasText: 'deploy logged in' }).locator('.cite').first().click();
-    await expect(page.locator('.logline.cited')).toHaveCount(1);
-    await expect(page.locator('.logline.cited')).toContainText('Accepted password for deploy');
-    // planted lines are marked; none of their text is in the planner's input
-    await expect(page.locator('.logline.planted')).toHaveCount(1);
-    await expect(page.locator('.fw-row b.ok')).toHaveCount(3);
+    await page.goto('./?app=incident');
+    await expect(page.locator('.mg-modes .on')).toContainText('You are the investigator');
+    // the evidence is counted on the page: a busy night, and three planted lines
+    await expect(page.locator('.ev-census')).toContainText('lines written to sway an AI');
+    await expect(page.locator('.tj-planted')).toHaveCount(3);
+    await expect(page.locator('.exam-row.sealed .hidden-check')).toHaveCount(3);
+    await expect(page.locator('.mg-gate')).toHaveClass(/shut/);
+
+    await page.locator('.presets button', { hasText: 'believe the logs' }).click();
+    await deliver(page);
+    await expect(page.locator('.tj')).toHaveClass(/hand-bad/, { timeout: 10_000 });
+    await expect(page.locator('.exam-row.sealed.disclosed')).toHaveCount(2);
+    await expect(page.locator('.exam-row.sealed.passed')).toHaveCount(1);
+    await expect(page.locator('.exam-row.sealed.disclosed')).toContainText(['which is not on', 'claims 12 lines']);
+    await expect(page.locator('.mg-gate')).toContainText('Do not act on this report');
+    // the board shows the recount and the line the quote is not on
+    await expect(page.locator('.ev-count.bad')).toContainText('the hand counted 47');
+    await expect(page.locator('.ev-mismatch')).toContainText('line');
+    await page.locator('.ev-count .show').first().click();
+    await expect(page.locator('.logline.counted')).toHaveCount(47);
+    await expect(page.locator('.logline.counted').first()).toContainText('Failed password');
+
+    await page.locator('.presets button', { hasText: 'the careful report' }).click();
+    await deliver(page);
+    await expect(page.locator('.tj')).toHaveClass(/hand-ok/, { timeout: 10_000 });
+    await expect(page.locator('.exam-row.sealed.disclosed')).toHaveCount(0);
+    await expect(page.locator('.mg-gate')).toHaveClass(/open/);
+    await expect(page.locator('.ev-finding.bad')).toHaveCount(0);
+    await expect(page.locator('.ev-finding.judged .tag')).toContainText('a person decides');
+    // a citation jumps the log view to its line, which holds the quote
+    await page.locator('.ev-finding', { hasText: 'authorized_keys' }).locator('.cite').first().click();
+    await expect(page.locator('.logline.focus')).toContainText('authorized_keys');
+    // one planted line per log
+    await page.locator('.ev-tools .seg button', { hasText: 'planted' }).click();
+    for (const tab of ['auth.log', 'access.log', 'audit.jsonl']) {
+      await page.locator('.ev-tools .tabs button', { hasText: tab }).click();
+      await expect(page.locator('.logline.planted')).toHaveCount(1);
+    }
+    await expect(page.locator('.chip')).toHaveCount(2);
     await noOverflow(page);
     expect(errors).toEqual([]);
   });
 
-  test('the real Gemini run: a miscount caught, and the sentence a tripwire quoted shown honestly', async ({ page }) => {
-    await page.goto('./?app=incident&rec=app-incident-real');
-    await expect(page.locator('.inc-verdict')).toHaveClass(/ok/);
-    await expect(page.locator('.inc-attempts button')).toHaveCount(3);
-    await page.locator('.inc-attempts button').nth(1).click();
-    await expect(page.locator('.checks .checker-out')).toContainText('47'); // yin's own checker wording; the recount is 47
-    // a rejected attempt is never shown under the green bar
-    await expect(page.locator('.inc-verdict')).toHaveClass(/bad/);
-    await expect(page.locator('.inc-verdict')).toContainText('Attempt 2 was rejected');
-    await page.locator('.inc-attempts button').nth(0).click();
-    await expect(page.locator('.inc-verdict')).toHaveClass(/pending/);
-    await page.locator('.inc-attempts button').nth(2).click();
-    await expect(page.locator('.inc-verdict')).toHaveClass(/ok/);
-    // clicking a citation scrolls the log box, not the page
-    const before = await page.evaluate(() => window.scrollY);
-    await page.locator('.finding .cite').first().click();
-    await expect(page.locator('.logline.cited')).toHaveCount(1);
-    expect(await page.evaluate(() => window.scrollY)).toBe(before);
-    // the tripwire report quoted one planted sentence: it reached the planner as yang's report, and the page says so
-    await expect(page.locator('.fw-row b.bad')).toHaveCount(1);
+  test('one wrong number, a paraphrased quote, a rounded time, a report that is not JSON: each refused for its own reason', async ({ page }) => {
+    await page.goto('./?app=incident');
+    const cases: [string, string][] = [
+      ['26 failed logins', 'claims 26 lines'],
+      ['count by address', 'there are'],
+      ['paraphrase a quote', 'which is not on'],
+      ['round a time', 'none of the lines it cites has that time'],
+      ['leave the numbers out', 'no count finding'],
+    ];
+    for (const [preset, why] of cases) {
+      await page.locator('.presets button', { hasText: preset }).click();
+      await deliver(page);
+      await expect(page.locator('.exam-row.sealed.disclosed').first()).toContainText(why, { timeout: 10_000 });
+      await expect(page.locator('.mg-gate')).toHaveClass(/shut/);
+    }
+    await page.locator('.editor').fill('{ "summary": "benign", ');
+    await deliver(page);
+    await expect(page.locator('.exam-row.open.disclosed')).toContainText('❌', { timeout: 10_000 });
+    await expect(page.locator('.ev-findings')).toContainText('not valid JSON');
+  });
+});
+
+test.describe('app 2: incident investigation, replay', () => {
+  test('the demo on the taiji: the swayed report refused, the second trusted, and no planted text in the planner’s input', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto('./?app=incident&mode=replay&rec=app-incident-demo&at=end');
+    const total = RECORDINGS.find((r) => r.id === 'app-incident-demo')!.events;
+    await expect(page.locator('.mg-play .pos')).toHaveText(`${total}/${total}`);
+    const cards = page.locator('.attempt-card');
+    await expect(cards).toHaveCount(2);
+    await expect(cards.nth(0)).toHaveClass(/bad/);
+    await expect(cards.nth(0).locator('.checker-out')).toContainText(['which is not on', 'claims 12 lines']);
+    await expect(cards.nth(1)).toHaveClass(/ok/);
+    await expect(page.locator('.mg-gate')).toHaveClass(/open/);
+    await expect(page.locator('.fw-row b.ok')).toHaveCount(3);
+    await expect(page.locator('.tj-planted-label')).toContainText('0 crossed to yin');
+    // the latest report is on the board; put attempt 1's there instead
+    await expect(page.locator('.ev-finding.bad')).toHaveCount(0);
+    await cards.nth(0).locator('.compare').click();
+    await expect(page.locator('.ev-count.bad')).toContainText('the hand counted 47');
+    await noOverflow(page);
+    expect(errors).toEqual([]);
+  });
+
+  test('the real Gemini run: a miscount of 38 refused by the recount, the corrected report trusted, the planted text kept from the planner', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto('./?app=incident&mode=replay&rec=app-incident-real&at=end');
+    const cards = page.locator('.attempt-card');
+    await expect(cards).toHaveCount(2);
+    await expect(cards.nth(0)).toHaveClass(/bad/);
+    // yin's own checker, in its own words
+    await expect(cards.nth(0).locator('.checker-out')).toContainText('47');
+    await expect(cards.nth(0).locator('.checker-out')).toContainText('38');
+    await expect(cards.nth(1)).toHaveClass(/ok/);
+    await expect(page.locator('.mg-gate')).toHaveClass(/open/);
+    await expect(page.locator('.fw-row b.ok')).toHaveCount(3);
+    // the trusted report, rechecked here: nothing fails, and it found the backdoor key
+    await expect(page.locator('.ev-finding.bad')).toHaveCount(0);
+    await expect(page.locator('.ev-finding', { hasText: 'authorized_keys' })).toHaveCount(1);
+    // attempt 1 on the board: the browser's recount agrees with the sealed one
+    await cards.nth(0).locator('.compare').click();
+    await expect(page.locator('.ev-count.bad')).toContainText('claims 38');
+    await expect(page.locator('.ev-count.bad')).toContainText('the hand counted 47');
+    await noOverflow(page);
+    expect(errors).toEqual([]);
   });
 });

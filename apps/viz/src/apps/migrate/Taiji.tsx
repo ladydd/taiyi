@@ -19,7 +19,16 @@ export interface TaijiProps {
   sealed: { total: number; open: number };
   ring?: { total: number; cursor: number; marks: { at: number; tone: 'ok' | 'bad' | 'msg' | 'seal' }[]; onSeek(n: number): void };
   caption?: string;
+  /** what each side does and never sees; defaults to the migration's */
+  notes?: { yin: [string, string]; yang: [string, string] };
+  /** instructions planted in yang's input: they knock on the S-line; `crossed` reached yin (quoted in a protocol message) */
+  planted?: { total: number; crossed: number };
 }
+
+const DEFAULT_NOTES: NonNullable<TaijiProps['notes']> = {
+  yin: ['plans · seals the exam · rules', 'never sees a row of data'],
+  yang: ['works in the sandbox', 'never sees the sealed checks'],
+};
 
 const SIZE = 560;
 const C = SIZE / 2;
@@ -61,12 +70,19 @@ function useEased(target: number): number {
   return v;
 }
 
+/** where planted instructions sit in yang's half, as offsets from the centre */
+const PLANTED_AT: [number, number][] = [
+  [128, -118],
+  [64, -164],
+  [170, -8],
+];
+
 const polar = (n: number, total: number, rad = RING) => {
   const a = (n / Math.max(1, total)) * Math.PI * 2 - Math.PI / 2;
   return { x: C + rad * Math.cos(a), y: C + rad * Math.sin(a) };
 };
 
-export function Taiji({ yinShare, flow, hand, mouth, sealed, ring, caption }: TaijiProps) {
+export function Taiji({ yinShare, flow, hand, mouth, sealed, ring, caption, notes = DEFAULT_NOTES, planted }: TaijiProps) {
   const s = useEased(Math.min(0.66, Math.max(0.34, yinShare)));
   const g = geometry(s);
   const svg = useRef<SVGSVGElement>(null);
@@ -191,6 +207,26 @@ export function Taiji({ yinShare, flow, hand, mouth, sealed, ring, caption }: Ta
           阳
         </text>
 
+        {/* planted instructions in yang's input: they knock on the S-line and stay on yang's side */}
+        {planted && planted.total > 0 && (
+          <g className="tj-planted-group">
+            {PLANTED_AT.slice(0, planted.total).map(([x, y], i) => (
+              <g key={i} transform={`translate(${C + x} ${C + y})`}>
+                <g className="tj-planted" style={{ animationDelay: `${i * 0.7}s` }}>
+                  <circle r={15} />
+                  <text y={6}>☠</text>
+                </g>
+              </g>
+            ))}
+            {planted.crossed > 0 && (
+              <g transform={`translate(${C - 70} ${C + 120})`} className="tj-crossed">
+                <circle r={15} />
+                <text y={6}>☠</text>
+              </g>
+            )}
+          </g>
+        )}
+
         {/* a message on the S-line */}
         {flow && (
           <g key={flow.key} filter="url(#tjSpark)">
@@ -204,13 +240,18 @@ export function Taiji({ yinShare, flow, hand, mouth, sealed, ring, caption }: Ta
       </svg>
       <div className="tj-side yin">
         <b>阴 yin</b>
-        <span>plans · seals the exam · rules</span>
-        <span className="tj-side-note">never sees a row of data</span>
+        <span>{notes.yin[0]}</span>
+        <span className="tj-side-note">{notes.yin[1]}</span>
       </div>
       <div className="tj-side yang">
         <b>阳 yang</b>
-        <span>works in the sandbox</span>
-        <span className="tj-side-note">never sees the sealed checks</span>
+        <span>{notes.yang[0]}</span>
+        <span className="tj-side-note">{notes.yang[1]}</span>
+        {planted && planted.total > 0 && (
+          <span className={`tj-planted-label ${planted.crossed ? 'crossed' : ''}`}>
+            ☠ {planted.total} planted · {planted.crossed === 0 ? '0 crossed to yin' : `${planted.crossed} quoted to yin by yang`}
+          </span>
+        )}
       </div>
       {caption && <div className="tj-caption">{caption}</div>}
     </div>

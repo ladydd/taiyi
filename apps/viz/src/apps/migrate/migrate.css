@@ -67,6 +67,16 @@
 .tj-seal-count { fill: #b9a6ff; font-size: 12px; text-anchor: middle; font-family: var(--mono); }
 .tj-seal-open { fill: #fca5a5; font-size: 12px; text-anchor: middle; font-family: var(--mono); }
 
+.tj-planted { transform-box: fill-box; transform-origin: center; animation: tjknock 3.2s ease-in-out infinite; }
+.tj-planted circle { fill: rgba(248, 113, 113, 0.18); stroke: rgba(248, 113, 113, 0.75); stroke-width: 1.5; }
+.tj-planted text, .tj-crossed text { font-size: 17px; text-anchor: middle; fill: #b91c1c; pointer-events: none; }
+/* each one leans toward the S-line, hits it, and falls back */
+@keyframes tjknock { 0%, 100% { transform: translate(0, 0); } 45% { transform: translate(-26px, 10px); } 52% { transform: translate(-22px, 8px) scale(0.92); } }
+.tj-planted-label { margin-top: 3px; font-size: 11px; font-family: var(--mono); color: #fca5a5; padding: 1px 7px; border-radius: 999px; border: 1px solid rgba(248, 113, 113, 0.4); background: rgba(248, 113, 113, 0.08); }
+.tj-planted-label.crossed { color: var(--amber); border-color: rgba(251, 191, 36, 0.5); }
+.tj-crossed circle { fill: rgba(251, 191, 36, 0.2); stroke: var(--amber); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.tj-crossed text { fill: var(--amber); }
+
 .tj-ring { cursor: grab; }
 .tj-ring:active { cursor: grabbing; }
 .tj-ring-track { fill: none; stroke: #ffffff12; stroke-width: 4; }

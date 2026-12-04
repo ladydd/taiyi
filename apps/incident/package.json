@@ -7,12 +7,16 @@
   "description": "Security incident investigation on the Taiyi skeleton: a read-only investigator whose every count, quote and timestamp is re-checked against the logs, while instructions planted in the logs never reach the planner.",
   "exports": {
     ".": "./src/index.ts",
-    "./scenario": "./src/scenario.ts"
+    "./scenario": "./src/scenario.ts",
+    "./check": "./src/check.ts",
+    "./demo": "./src/demo.ts",
+    "./variants": "./src/variants.ts"
   },
   "dependencies": {
     "@taiyi/modes": "workspace:*",
     "@taiyi/protocol": "workspace:*",
     "@taiyi/seats": "workspace:*",
-    "@taiyi/server": "workspace:*"
+    "@taiyi/server": "workspace:*",
+    "ajv": "^8.20.0"
   }
 }

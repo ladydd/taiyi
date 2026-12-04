@@ -8,6 +8,7 @@ import { attemptsOf, examOf, verdictOf, MARK } from '../../lib/appRun';
 import { download, sha256 } from '../../lib/browser';
 import { loadIndex, useRun, type Recording, type Source } from '../../lib/useRun';
 import { AppNav } from '../Shell';
+import { flowOf } from '../stage';
 import { Explorer } from './Explorer';
 import { runHand, type HandReport } from './hand';
 import { PRESETS } from './presets';
@@ -21,25 +22,6 @@ import { Taiji, type Flow, type HandState } from './Taiji';
 type Mode = 'play' | 'replay';
 type AppRecording = Recording & { app?: string };
 const MIGRATION = 'migration/migrate.mjs';
-
-function flowOf(e: TaiyiEvent | undefined): Flow | undefined {
-  if (!e) return undefined;
-  switch (e.kind) {
-    case 's.task.dispatch':
-      return { key: e.seq, dir: 'down', tone: 'task' };
-    case 's.ruling':
-    case 's.amend':
-      return { key: e.seq, dir: 'down', tone: 'ruling' };
-    case 's.task.delivery':
-      return { key: e.seq, dir: 'up', tone: 'claim' };
-    case 's.dissent':
-    case 's.tripwire':
-    case 's.challenge':
-      return { key: e.seq, dir: 'up', tone: 'other' };
-    default:
-      return undefined;
-  }
-}
 
 /** One plain sentence for what an event means, for the stage caption. */
 function narrate(e: TaiyiEvent | undefined): string {

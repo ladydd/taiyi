@@ -18,18 +18,21 @@ export function investigationOptions(): StartOptions {
     verifyCommands: ['node'],
     context: CONTEXT,
     inputs: logInputs(),
+    // about a thousand lines to read in pages: more steps and more time per invocation than a coding task
+    budgets: { maxToolSteps: 32, seatTimeoutMs: 360_000 },
   };
 }
 
 export const planRequest = (request: string) => `${request.trim()}\n\n${EXAM_GUIDANCE}`;
 
-/** A RunManager whose every run is an investigation. Logs are read whole, so tool output may be longer. */
+/** A RunManager whose every run is an investigation. Logs are read in large pages, so tool output may be longer. */
 export class IncidentManager extends RunManager {
   constructor(cfg: TaiyiConfig, makeModels?: ConstructorParameters<typeof RunManager>[1]) {
-    super({ ...cfg, yang: { ...cfg.yang, toolOutputMaxChars: Math.max(cfg.yang.toolOutputMaxChars, 16_000) } }, makeModels);
+    super({ ...cfg, yang: { ...cfg.yang, toolOutputMaxChars: Math.max(cfg.yang.toolOutputMaxChars, 40_000) } }, makeModels);
   }
   override start(prompt: string, opts: StartOptions = {}): StartedRun {
-    return super.start(planRequest(prompt), { ...investigationOptions(), ...opts });
+    const base = investigationOptions();
+    return super.start(planRequest(prompt), { ...base, ...opts, budgets: { ...base.budgets, ...opts.budgets } });
   }
 }
 
