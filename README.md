@@ -62,6 +62,16 @@ examinee could write for itself: no verifiable criterion; code that is only chec
 straight from the dojo's event log. Nothing is re-simulated: the page folds the same events through
 the same battle-board projection the backend uses.
 
+**故事 Story** (the default) folds a run into a dozen steps you walk through with ← → or the buttons.
+Yin's lane is on the left, the executor's on the right, and the S-line runs down the middle. Every
+message that crosses it is drawn as an arrow, and it lands on a gate: requests on the mouth, claims on
+the hand. When the executor delivers, the page shows what an agent grading its own homework would
+already be telling you ("all tests pass"). The next step shows what the hand found when it re-ran the
+checks. An injected instruction is drawn stopping at the S-line, with the count of how often it
+appears in what yin can see (0). Links like `?rec=real-compromised&step=6` open on a step.
+
+**原始事件 Raw events** keeps the full detail:
+
 - **Taiji stage**: the mouth and the hand light up when a gate fires; S-line messages travel between the halves.
 - **阴的视角 yin's view**: shows yin's entire input at that moment, rendered by the backend's own
   `renderBoardForYin`. In the injection recording, the attack text sits in yang's tool output and
