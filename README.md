@@ -56,6 +56,23 @@ examinee could write for itself: no verifiable criterion; code that is only chec
 - `dual-execute`: one exam, both seats solve it in separate workspaces (each through its own mouth and
   hand), and the verifier compares them — by results, not by persuasion.
 
+## Watch it: the replay site
+
+**https://ladydd.github.io/taiyi/** replays real Gemini runs (and two scripted demos) event by event,
+straight from the dojo's event log. Nothing is re-simulated: the page folds the same events through
+the same battle-board projection the backend uses.
+
+- **Taiji stage**: the mouth and the hand light up when a gate fires; S-line messages travel between the halves.
+- **阴的视角 yin's view**: shows yin's entire input at that moment, rendered by the backend's own
+  `renderBoardForYin`. In the injection recording, the attack text sits in yang's tool output and
+  appears 0 times in yin's view.
+- **Timeline**: play, step, scrub; deep links like `?rec=real-injection&at=end&view=yin`.
+- **Answer card**: every mark with its strength and links to the evidence events.
+- **Dual lanes**: both executors side by side with the hand's comparison.
+
+Run it locally with `pnpm viz` (Vite dev server). With `pnpm serve` running, the "live" tab follows a
+new run over SSE.
+
 ## What is enforced by code, not by prompts
 
 | Rule | Where it is enforced |
@@ -75,7 +92,7 @@ Requirements: Node 22+ and pnpm.
 
 ```bash
 pnpm install
-pnpm test            # 107 tests: unit, property-based (fast-check) and end-to-end
+pnpm test            # 116 tests: unit, property-based (fast-check) and end-to-end
 pnpm demo            # offline walkthrough, no API key needed
 pnpm demo --mode dual
 ```
@@ -175,6 +192,7 @@ This project was built for Kiroween 2026 with Kiro's spec-driven workflow:
 
 - `.kiro/steering/` — product definition, tech conventions and the layering rule, loaded into every session.
 - `.kiro/specs/taiyi-core/` — requirements (EARS), design and the task plan the implementation follows.
+- `.kiro/specs/taiyi-viz/` — the same for the replay site.
 
 ## License
 
