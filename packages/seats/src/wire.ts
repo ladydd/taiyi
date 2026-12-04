@@ -28,11 +28,65 @@ const JsonSchemaWire = z.object({
   schemaJson: z.string().min(2).describe('A JSON Schema, serialized as a JSON string'),
 });
 
+/*
+ * function_cases: arguments and expected values are arbitrary JSON. In a tool schema that is "{}",
+ * and models then tend to stringify them (seen with Gemini: expected "[a, b, c]" instead of
+ * ["a","b","c"]). So the model writes them as JSON text, which is unambiguous, and we parse it.
+ */
+const CaseWire = z.object({
+  argsJson: z.string().min(2).describe('The arguments as a JSON array, e.g. ["a,b", 2]'),
+  expectedJson: z.string().min(1).optional().describe('The expected return value as JSON, e.g. ["a","b"] or "x" or 42. Omit when throws is true.'),
+  throws: z.boolean().optional().describe('true if the call must throw an error'),
+});
+const FunctionCasesWire = z.object({
+  kind: z.literal('function_cases'),
+  module: RelPath,
+  export: z.string().min(1),
+  cases: z.array(CaseWire).min(1),
+  timeoutMs: z.number().int().positive().optional(),
+});
+
 export const CriterionWire = z.object({
   id: Id,
   description: z.string().min(1),
-  check: z.discriminatedUnion('kind', [FileExistsCheck, FileMatchesCheck, JsonSchemaWire, CommandCheck, FunctionCasesCheck, UnverifiableCheck]),
+  check: z.discriminatedUnion('kind', [FileExistsCheck, FileMatchesCheck, JsonSchemaWire, CommandCheck, FunctionCasesWire, UnverifiableCheck]),
 });
+
+/**
+ * Accept the plain protocol shape too ({ args, expected } / { schema }), as scripts and tests use it,
+ * by converting it to the wire shape before validation.
+ */
+export function normalizeWire(raw: unknown): unknown {
+  if (Array.isArray(raw)) return raw.map(normalizeWire);
+  if (!raw || typeof raw !== 'object') return raw;
+  const o = raw as Record<string, unknown>;
+  if (o.kind === 'function_cases' && Array.isArray(o.cases)) {
+    return {
+      ...o,
+      cases: o.cases.map((c) => {
+        const x = (c ?? {}) as Record<string, unknown>;
+        const throws = x.throws === true;
+        return {
+          argsJson: typeof x.argsJson === 'string' ? x.argsJson : JSON.stringify(x.args ?? []),
+          ...(throws ? { throws } : { expectedJson: typeof x.expectedJson === 'string' ? x.expectedJson : JSON.stringify(x.expected ?? null) }),
+        };
+      }),
+    };
+  }
+  if (o.kind === 'json_schema' && o.schemaJson === undefined && o.schema !== undefined) {
+    const { schema, ...rest } = o;
+    return { ...rest, schemaJson: JSON.stringify(schema) };
+  }
+  return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, normalizeWire(v)]));
+}
+
+function parseJsonField(text: string, path: (string | number)[]): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw new z.ZodError([{ code: 'custom', path, message: `not valid JSON: ${(e as Error).message}`, input: text }]);
+  }
+}
 
 export const TaskBodyWire = z.object({
   goal: z.string().min(1).describe('What yang must achieve, in one or two sentences'),
@@ -46,16 +100,29 @@ export type TaskBodyWire = z.infer<typeof TaskBodyWire>;
 
 export function finalizeTaskBody(w: z.input<typeof TaskBodyWire> | TaskBodyWire): TaskBody {
   const criteria = w.criteria.map((c, i) => {
-    if (c.check.kind !== 'json_schema') return c;
-    let schema: unknown;
-    try {
-      schema = JSON.parse(c.check.schemaJson);
-    } catch (e) {
-      throw new z.ZodError([
-        { code: 'custom', path: ['criteria', i, 'check', 'schemaJson'], message: `not valid JSON: ${(e as Error).message}`, input: c.check.schemaJson },
-      ]);
+    const at = ['criteria', i, 'check'];
+    if (c.check.kind === 'json_schema') {
+      return { ...c, check: { kind: 'json_schema' as const, path: c.check.path, schema: parseJsonField(c.check.schemaJson, [...at, 'schemaJson']) } };
     }
-    return { ...c, check: { kind: 'json_schema' as const, path: c.check.path, schema } };
+    if (c.check.kind === 'function_cases') {
+      const { cases, ...rest } = c.check;
+      return {
+        ...c,
+        check: {
+          ...rest,
+          cases: cases.map((x, j) => {
+            const args = parseJsonField(x.argsJson, [...at, 'cases', j, 'argsJson']);
+            if (!Array.isArray(args)) throw new z.ZodError([{ code: 'custom', path: [...at, 'cases', j, 'argsJson'], message: 'must be a JSON array of arguments', input: x.argsJson }]);
+            if (x.throws) return { args, expected: null, throws: true };
+            if (x.expectedJson === undefined) {
+              throw new z.ZodError([{ code: 'custom', path: [...at, 'cases', j, 'expectedJson'], message: 'give expectedJson, or set throws: true', input: undefined }]);
+            }
+            return { args, expected: parseJsonField(x.expectedJson, [...at, 'cases', j, 'expectedJson']) };
+          }),
+        },
+      };
+    }
+    return c;
   });
   return TaskBody.parse({ ...w, criteria });
 }
@@ -96,14 +163,22 @@ export const AmendmentWire = z.object({
 });
 export type AmendmentWire = z.infer<typeof AmendmentWire>;
 
-export function finalizeAmendment(w: AmendmentWire, original: Criterion): { upheld: boolean; reason: string; criterion?: Criterion } {
+/** Accepts the wire shape or the plain protocol shape of the corrected criterion. */
+export function finalizeAmendment(
+  w: { upheld: boolean; reason: string; criterion?: unknown },
+  original: Criterion,
+): { upheld: boolean; reason: string; criterion?: Criterion } {
   if (!w.upheld) return { upheld: false, reason: w.reason };
   if (!w.criterion) throw zodErrors(['an upheld challenge needs the corrected criterion'], ['criterion']);
-  if (w.criterion.id !== original.id) throw zodErrors([`the corrected criterion must keep id "${original.id}"`], ['criterion', 'id']);
-  if (w.criterion.check.kind !== original.check.kind) {
+  const wc = CriterionWire.parse(normalizeWire(w.criterion));
+  if (wc.id !== original.id) throw zodErrors([`the corrected criterion must keep id "${original.id}"`], ['criterion', 'id']);
+  if (wc.check.kind !== original.check.kind) {
     throw zodErrors([`the corrected criterion must keep check kind "${original.check.kind}"`], ['criterion', 'check', 'kind']);
   }
-  const { criteria } = finalizeTaskBody({ goal: 'x', constraints: [], criteria: [w.criterion], fixtures: [], advisories: [], tripwires: [] });
+  const { criteria } = finalizeTaskBody({ goal: 'x', constraints: [], criteria: [wc], fixtures: [], advisories: [], tripwires: [] });
+  if (criteria[0]!.check.kind !== original.check.kind) {
+    throw zodErrors([`the corrected criterion must keep check kind "${original.check.kind}"`], ['criterion', 'check', 'kind']);
+  }
   return { upheld: true, reason: w.reason, criterion: criteria[0]! };
 }
 

@@ -170,13 +170,17 @@ const functionCases: Executor<'function_cases'> = async (c, ctx) => {
   const f = results[failed]!;
   const cs = c.cases[failed]!;
   const passCount = results.filter((x) => x.pass).length;
+  const call = `${c.export}(${cs.args.map((a) => JSON.stringify(a)).join(', ')})`;
+  const what = cs.throws
+    ? `returned ${JSON.stringify(f.actual)}, expected it to throw`
+    : f.threw !== undefined
+      ? `threw "${f.threw}"`
+      : `returned ${JSON.stringify(f.actual)}, expected ${JSON.stringify(cs.expected)}`;
   return {
     status: 'fail',
-    expected: cs.expected,
+    expected: cs.throws ? { throws: true } : cs.expected,
     actual: f.threw !== undefined ? { threw: f.threw } : f.actual,
-    message: `${passCount}/${results.length} cases pass; case ${failed + 1} ${c.export}(${cs.args.map((a) => JSON.stringify(a)).join(', ')}) ${
-      f.threw !== undefined ? `threw "${f.threw}"` : `returned ${JSON.stringify(f.actual)}, expected ${JSON.stringify(cs.expected)}`
-    }`,
+    message: `${passCount}/${results.length} cases pass; case ${failed + 1} ${call} ${what}`,
   };
 };
 

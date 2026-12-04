@@ -62,6 +62,10 @@ protocol ◀── dojo ◀──┐
 - function calling 要求参数 schema 的根节点是 object，联合类型会编译成根节点 `anyOf`，导致 Gemini 返回 400。现在联合类型包装成 `{ value: ... }` 再发给模型，解析回复时拆包。
 - 进程隔离：阳和检查启动的 `node` 一律在 Node 权限模型（`--permission`）下运行，只能读写工作区和 tmp，不能再启动子进程。`.ts` 模块改用 Node 自带的类型剥离来加载，`gates` 不再依赖 tsx。
 
+第二轮真实运行（Gemini，阳用 `gemini-3.1-flash-lite`）又暴露出一个问题：`function_cases` 的 `args` / `expected` 是任意 JSON，在工具 schema 里只能写成 `{}`。模型于是把期望值写成了打印出来的字符串（`"[a, b, c]"`），导致正确的实现 0/9 通过。阳两次质疑都成立，但阴给出的修正仍然沿用同一种错误写法，所以修正后重新验证依旧失败。修复方法：wire 格式里改成 `argsJson` / `expectedJson` 两个字符串字段，由代码做 `JSON.parse`，解析失败时把带路径的错误反馈给模型。旧的 `{ args, expected }` 格式在校验前会先被 `normalizeWire` 转换。
+
+这次运行同时证明了质疑机制在真实模型下会被触发，而且能抓到真实的考卷错误。它也说明了一点：只要修正还是由同一个阴写的，同一类错误就可能再出一次。
+
 实现时和本文的两处差别：
 - 结构化输出用 `tool_choice: "required"`，不指定工具名，因为各家兼容层对"指定函数名"的支持不一致。模型如果不调用工具、直接输出文本，就从文本里提取 JSON 作为兜底。
 - 不能使用 `redispatch` 时，阴的可选决策里不会出现它；同时 `finalizeDecision` 会校验 `taskId` 必须在可重派的任务列表里。

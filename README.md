@@ -67,7 +67,7 @@ Requirements: Node 22+ and pnpm.
 
 ```bash
 pnpm install
-pnpm test            # 101 tests: unit, property-based (fast-check) and end-to-end
+pnpm test            # 107 tests: unit, property-based (fast-check) and end-to-end
 pnpm demo            # offline walkthrough, no API key needed
 pnpm demo --mode dual
 ```
@@ -123,7 +123,8 @@ server    config, HTTP + SSE, CLI                                       → prot
 ```
 
 The check menu: `file_exists`, `file_matches`, `json_schema`, `command` (allow-listed, exit code),
-`function_cases` (import a .ts/.js module and deep-compare return values), and `unverifiable`.
+`function_cases` (import a .ts/.js module and deep-compare return values, or require a throw), and
+`unverifiable`.
 
 ## Known limitations
 

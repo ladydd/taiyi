@@ -35,9 +35,11 @@ export const CommandCheck = z.object({
   timeoutMs: z.number().int().positive().max(600_000).default(60_000),
 });
 
+/** A call and its expected outcome: a return value (deep-compared), or `throws: true`. */
 export const FunctionCase = z.object({
   args: z.array(z.unknown()),
   expected: z.unknown(),
+  throws: z.boolean().optional(),
 });
 
 export const FunctionCasesCheck = z.object({

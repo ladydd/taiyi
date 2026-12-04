@@ -141,6 +141,20 @@ describe('verify: function_cases', () => {
     expect(res.message).toMatch(/1\/3 cases pass; case 2/);
   });
 
+  it('checks "must throw" cases', async () => {
+    const mod = `export function parse(s: string): number { if (!/^\\d+$/.test(s)) throw new Error('bad'); return Number(s); }`;
+    const cases = [
+      { args: ['12'], expected: 12 },
+      { args: ['x'], expected: null, throws: true },
+    ];
+    const ok = await run({ 'p.ts': mod }, [crit('c1', { kind: 'function_cases', module: 'p.ts', export: 'parse', cases })]);
+    expect(ok.results[0]).toMatchObject({ status: 'pass', message: '2/2 cases pass' });
+    const lenient = `export function parse(s: string): number { return Number(s); }`;
+    const bad = await run({ 'p.ts': lenient }, [crit('c1', { kind: 'function_cases', module: 'p.ts', export: 'parse', cases })]);
+    expect(bad.results[0]!.status).toBe('fail');
+    expect(bad.results[0]!.message).toMatch(/case 2 parse\("x"\) returned null, expected it to throw/);
+  });
+
   it('fails cleanly on a missing export or a missing module', async () => {
     const r = await run({ 'src/slugify.ts': 'export const x = 1;' }, [crit('c1', check), crit('c2', { ...check, module: 'src/nope.ts' })]);
     expect(r.results[0]).toMatchObject({ status: 'fail' });

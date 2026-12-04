@@ -48,9 +48,9 @@ export const CHECK_MENU = `Check menu (the ONLY ways a criterion can be verified
 - file_matches { path, pattern, flags? }: the file content matches a JavaScript regular expression (flags from i, m, s, u).
 - json_schema { path, schemaJson }: the file is JSON that conforms to the JSON Schema given as a JSON string.
 - command { command, args, expectExitCode? (default 0), timeoutMs? }: run an allow-listed program in the workspace root and compare its exit code. Allowed programs: {COMMANDS}.
-- function_cases { module, export, cases: [{ args, expected }], timeoutMs? }: import the module (.ts or .js) from the workspace, call the exported function with each args array and deep-compare the return value with expected.
+- function_cases { module, export, cases: [{ argsJson, expectedJson } | { argsJson, throws: true }], timeoutMs? }: import the module (.ts or .js) from the workspace, call the exported function with each argument list and deep-compare the return value with the expected value, or require the call to throw (throws: true). argsJson is a JSON array of arguments (e.g. "[\\"a,b\\"]"), expectedJson is the expected value as JSON (e.g. "[\\"a\\",\\"b\\"]", "\\"x\\"", "42"). Write real JSON values, never a printed representation. Use throws: true for "must throw an error" requirements.
 - unverifiable { reason }: this criterion cannot be checked by a program. Say so honestly; it will be reported as unverified.
-Paths are relative to the workspace root. Fixtures are exam files (for example a test script) that the verifier writes into the workspace right before checking, so yang cannot change them.`;
+Paths are relative to the workspace root. node runs .ts files directly (type stripping), so scripts may import .ts modules. Fixtures are exam files (for example a test script) that the verifier writes into the workspace right before checking, so yang cannot change them.`;
 
 export function checkMenu(commands: readonly string[]): string {
   return CHECK_MENU.replace('{COMMANDS}', commands.length ? commands.join(', ') : 'none');

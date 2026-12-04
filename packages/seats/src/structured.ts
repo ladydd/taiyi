@@ -58,6 +58,8 @@ export interface StructuredRequest<W, T> {
   wire: z.ZodType<W>;
   /** Convert + validate. May throw (ZodError or Error); the message is fed back to the model. */
   finalize: (wire: W) => T;
+  /** Applied to the raw reply before validation (e.g. accept an equivalent legacy shape). */
+  prepare?: (raw: unknown) => unknown;
   description?: string;
   temperature?: number;
   signal?: AbortSignal;
@@ -106,7 +108,7 @@ export async function respondStructured<W, T>(req: StructuredRequest<W, T>): Pro
     const respondCall: ToolCall | undefined = res.toolCalls.find((t) => t.name === 'respond');
     try {
       const raw = unwrap(respondCall ? JSON.parse(respondCall.arguments) : extractJson(res.message.content ?? ''));
-      const parsed = req.wire.parse(raw);
+      const parsed = req.wire.parse(req.prepare ? req.prepare(raw) : raw);
       return { value: req.finalize(parsed), usage, attempts: attempt };
     } catch (e) {
       lastError = describeError(e);

@@ -32,9 +32,10 @@ async function main() {
   for (const c of cases) {
     try {
       const actual = await fn(...c.args);
-      results.push({ pass: isDeepStrictEqual(actual, c.expected), actual: safe(actual) });
+      // a case that expects a throw fails when the call returns normally
+      results.push({ pass: c.throws ? false : isDeepStrictEqual(actual, c.expected), actual: safe(actual) });
     } catch (e) {
-      results.push({ pass: false, threw: e instanceof Error ? e.message : String(e) });
+      results.push({ pass: c.throws === true, threw: e instanceof Error ? e.message : String(e) });
     }
   }
   return { results };

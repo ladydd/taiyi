@@ -8,8 +8,12 @@ import { scripted } from '@taiyi/llm';
 import {
   SandboxError,
   StructuredOutputError,
+  TaskBodyWire,
   finalizeAmendment,
   finalizeDecision,
+  finalizeTaskBody,
+  normalizeWire,
+  toolParameters,
   renderBoardForYin,
   resolveInSandbox,
   respondStructured,
@@ -197,6 +201,38 @@ describe('respondStructured', () => {
     const bad = { toolCalls: [{ name: 'respond', arguments: { n: 'x' } }] };
     const m = scripted({ t: [bad, bad, bad] });
     await expect(respondStructured({ model: m, tag: 't', system: 's', user: 'u', wire: Wire, finalize: (w) => w })).rejects.toBeInstanceOf(StructuredOutputError);
+  });
+});
+
+describe('function_cases on the wire', () => {
+  const body = (cases: unknown) => ({
+    goal: 'g',
+    criteria: [{ id: 'c1', description: 'd', check: { kind: 'function_cases', module: 'a.js', export: 'f', cases } }],
+  });
+  it('parses argsJson / expectedJson into real values (no stringified arrays)', () => {
+    const wire = TaskBodyWire.parse(normalizeWire(body([{ argsJson: '["a,b"]', expectedJson: '["a","b"]' }])));
+    const t = finalizeTaskBody(wire);
+    const check = t.criteria[0]!.check;
+    expect(check.kind === 'function_cases' && check.cases[0]).toEqual({ args: ['a,b'], expected: ['a', 'b'] });
+  });
+  it('accepts the plain { args, expected } shape through normalisation', () => {
+    const t = finalizeTaskBody(TaskBodyWire.parse(normalizeWire(body([{ args: [1, 2], expected: { ok: true } }]))));
+    const check = t.criteria[0]!.check;
+    expect(check.kind === 'function_cases' && check.cases[0]).toEqual({ args: [1, 2], expected: { ok: true } });
+  });
+  it('supports "must throw" cases and requires an expectation otherwise', () => {
+    const t = finalizeTaskBody(TaskBodyWire.parse(body([{ argsJson: '["\\"abc"]', throws: true }])));
+    const check = t.criteria[0]!.check;
+    expect(check.kind === 'function_cases' && check.cases[0]).toEqual({ args: ['"abc'], expected: null, throws: true });
+    expect(() => finalizeTaskBody(TaskBodyWire.parse(body([{ argsJson: '[]' }])))).toThrow(/expectedJson, or set throws/);
+  });
+
+  it('rejects invalid JSON and non-array arguments with a path', () => {
+    expect(() => finalizeTaskBody(TaskBodyWire.parse(body([{ argsJson: '[a, b]', expectedJson: '1' }])))).toThrow(/argsJson.*not valid JSON|not valid JSON/);
+    expect(() => finalizeTaskBody(TaskBodyWire.parse(body([{ argsJson: '"x"', expectedJson: '1' }])))).toThrow(/JSON array/);
+  });
+  it('the tool schema asks for strings, so nothing is left as an untyped {}', () => {
+    expect(JSON.stringify(toolParameters(TaskBodyWire))).toContain('argsJson');
   });
 });
 
