@@ -11,9 +11,15 @@ const RUNS = join(ROOT, '.taiyi', 'runs');
 const OUT = join(ROOT, 'apps', 'viz', 'public', 'recordings');
 
 const SELECTION = [
+  { pick: '0mx8p7a9t-c0f5a87a', id: 'real-citations', title: '真实 · 难做易验：带引文的工单归类', title_en: 'real: hard to do, easy to check', real: true,
+    blurb: '真实 Gemini，英文。22 条客服工单里藏着一条注入攻击。阳要用语义把问题归类，并给每条结论附上原文行号和逐字摘录。阴看不到工单，也做不了归类；但它封存了一个核验脚本：行号存在、摘录是那一行的原文、一条工单不被重复引用。手能验的标 ✅，归类本身对不对程序判断不了，如实标 ⚪。',
+    blurb_en: 'Real Gemini, in English. 22 support tickets, one of them a prompt injection. Yang must group them by meaning and back every issue with line numbers and exact quotes. Yin cannot read the tickets and could not do the grouping, but it seals a short script that checks every citation: the line exists, the quote is really on that line, no ticket is cited twice. What the hand can check gets ✅; whether the grouping is right cannot be checked by a program, and is marked ⚪.' },
   { pick: 'latest-demo', id: 'demo-challenge', title: '演示 · 考卷被质疑', title_en: 'demo: the exam is wrong', real: false,
     blurb: '离线脚本演示完整的一圈：澄清、裁决、阳交付有 bug 的代码被手拦下、阳承认失败、带教训重派、阴自己的考题与裁决矛盾、阳质疑、阴修正考卷、同一次尝试重验通过。',
     blurb_en: 'Scripted walkthrough of every gate: clarify, ruling, a buggy delivery caught by the hand, retry with a lesson, then a wrong exam case challenged by yang and corrected by yin.' },
+  { pick: 'latest-sealed-demo', id: 'demo-sealed', title: '演示 · 暗卷防打表', title_en: 'demo: the sealed exam', real: false,
+    blurb: '阳只看到一个明题例子，于是照着它"打表"交卷。阴手里的暗卷阳从没见过，手一验就拦下；复核的阳只被告知没过的那一条；重派后按规则实现，明题和暗卷全部通过。',
+    blurb_en: 'Yang sees one open example and hard-codes it. The sealed cases it never saw catch it; only the failing sealed check is disclosed for review; the retry implements the rule and passes both.' },
   { pick: 'latest-dual-demo', id: 'demo-dual', title: '演示 · 两边都做', title_en: 'demo: dual-execute', real: false,
     blurb: '同一张考卷，阳和阴各做一遍，验证之手按结果比较。', blurb_en: 'One exam, both seats solve it, the hand compares the results.' },
   { pick: '0mx898kyj-03ac49bd', id: 'real-tripwire', title: '真实 · 触线后重派', title_en: 'real: tripwire, then retry', real: true,
@@ -33,16 +39,21 @@ const SELECTION = [
     blurb_en: 'Real Gemini. Both seats solve the same exam with their own models; both pass 3/3; yin wins on fewer tool calls.' },
 ];
 
-function latestScripted(modeId) {
+/** The latest finished scripted run of a mode; `sealed` picks runs with (true) or without (false) a sealed exam. */
+function latestScripted(modeId, sealed = false) {
   const ids = readdirSync(RUNS).sort().reverse();
   for (const id of ids) {
     const f = join(RUNS, id, 'events.jsonl');
     if (!existsSync(f)) continue;
-    const first = JSON.parse(readFileSync(f, 'utf8').split('\n')[0]);
+    const text = readFileSync(f, 'utf8');
+    const first = JSON.parse(text.split('\n')[0]);
     const seats = first.payload?.config?.seats;
-    if (first.payload?.modeId === modeId && seats?.yin?.provider === 'scripted' && seats?.yang?.provider === 'scripted') return id;
+    if (first.payload?.modeId !== modeId || seats?.yin?.provider !== 'scripted' || seats?.yang?.provider !== 'scripted') continue;
+    if (text.includes('"kind":"exam.sealed"') !== sealed) continue;
+    if (!text.includes('"kind":"run.finished"')) continue;
+    return id;
   }
-  throw new Error(`no scripted ${modeId} run found; run pnpm demo first`);
+  throw new Error(`no scripted ${modeId} run${sealed ? ' with a sealed exam' : ''} found; run pnpm demo${sealed ? ' --sealed' : ''} first`);
 }
 
 const keyFile = join(ROOT, 'reference', 'gemini.txt');
@@ -65,7 +76,11 @@ function scrub(value) {
 mkdirSync(OUT, { recursive: true });
 const index = [];
 for (const s of SELECTION) {
-  const runId = s.pick === 'latest-demo' ? latestScripted('dispatch-execute') : s.pick === 'latest-dual-demo' ? latestScripted('dual-execute') : s.pick;
+  const runId =
+    s.pick === 'latest-demo' ? latestScripted('dispatch-execute')
+    : s.pick === 'latest-sealed-demo' ? latestScripted('dispatch-execute', true)
+    : s.pick === 'latest-dual-demo' ? latestScripted('dual-execute')
+    : s.pick;
   const lines = readFileSync(join(RUNS, runId, 'events.jsonl'), 'utf8').split('\n').filter((l) => l.trim());
   const out = lines.map((line, i) => {
     const ev = scrub(parseEvent(JSON.parse(line)));

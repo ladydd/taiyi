@@ -5,7 +5,7 @@ import { loadRun, projectBoard } from '@taiyi/dojo';
 import { scripted } from '@taiyi/seats';
 import { RunManager } from './runs';
 import { ConfigError, loadConfig, parseConfig, type TaiyiConfig } from './config';
-import { DEMO_PROMPT, demoScript, dualDemoScript } from './demo';
+import { DEMO_PROMPT, SEALED_DEMO_PROMPT, demoScript, dualDemoScript, sealedDemoScript } from './demo';
 import { MODE_IDS, type ModeId } from '@taiyi/modes';
 import { formatAnswer, formatEvent } from './print';
 
@@ -13,6 +13,7 @@ const USAGE = `太一 Taiyi
 
 Usage:
   taiyi demo [--mode dual]        offline walkthrough with scripted models (no API key needed)
+  taiyi demo --sealed             offline: the executor hard-codes the visible example; the sealed exam catches it
   taiyi run "<prompt>"            run one 太极 call with the models in taiyi.config.json
   taiyi run --prompt-file <path>  same, prompt read from a UTF-8 file
       --mode dispatch|dual        dispatch-execute (default) or dual-execute
@@ -114,6 +115,11 @@ export async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   switch (cmd) {
     case 'demo': {
+      if (rest.includes('--sealed')) {
+        const cfg = parseConfig({ seats: { yin: { provider: 'scripted', script: '-' }, yang: { provider: 'scripted', script: '-' } } }, repoRoot());
+        const script = sealedDemoScript();
+        return runAndPrint(new RunManager(cfg, () => ({ yin: scripted(script, 'scripted-yin'), yang: scripted(script, 'scripted-yang') })), SEALED_DEMO_PROMPT);
+      }
       const mode = modeArg(rest) ?? 'dispatch-execute';
       return runAndPrint(demoManager({ mode: { id: mode } }), DEMO_PROMPT);
     }

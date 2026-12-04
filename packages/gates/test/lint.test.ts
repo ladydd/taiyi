@@ -41,6 +41,16 @@ describe('amendmentErrors: an upheld challenge may correct the exam, never weake
     expect(amendmentErrors(script, theirs, task).join(' ')).toMatch(/not a fixture/);
   });
 
+  it('the sealed part is linted with the rest: a sealed case may not repeat an open one, a sealed script must be a fixture', () => {
+    const repeat = c('s1', { kind: 'function_cases', module: 'src/slugify.ts', export: 'slugify', cases: [{ args: ['a'], expected: 'a' }, { args: ['z'], expected: 'z' }] });
+    expect(lintExam({ criteria: [fc], fixtures, sealed: { criteria: [repeat], fixtures: [] } }).errors.join(' ')).toMatch(/repeats 1 open case/);
+    const fresh = c('s1', { kind: 'function_cases', module: 'src/slugify.ts', export: 'slugify', cases: [{ args: ['q'], expected: 'q' }, { args: ['z'], expected: 'z' }] });
+    expect(lintExam({ criteria: [fc], fixtures, sealed: { criteria: [fresh], fixtures: [] } }).errors).toEqual([]);
+    const hiddenScript = c('s2', { kind: 'command', command: 'node', args: ['exam/hidden.mjs'] });
+    expect(lintExam({ criteria: [fc], fixtures, sealed: { criteria: [hiddenScript], fixtures: [] } }).errors.join(' ')).toMatch(/not a fixture/);
+    expect(lintExam({ criteria: [fc], fixtures, sealed: { criteria: [hiddenScript], fixtures: [{ path: 'exam/hidden.mjs', content: 'process.exit(1)' }] } }).errors).toEqual([]);
+  });
+
   it('checking a different file is refused', () => {
     const before = c('c1', { kind: 'file_matches', path: 'out.txt', pattern: 'ok' });
     const after = c('c1', { kind: 'file_matches', path: 'other.txt', pattern: 'ok' });

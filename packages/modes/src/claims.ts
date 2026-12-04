@@ -32,7 +32,9 @@ export function applyAmendments(criteria: readonly Criterion[], amendments: read
 function resolve(board: Board, ref: string): { task: BoardTask; attempt: BoardAttempt; criterionId: string } | undefined {
   const [taskPart, idPart] = ref.includes(':') ? (ref.split(':', 2) as [string, string]) : [undefined, ref];
   const winner = board.comparison?.winner ?? undefined;
-  const candidates = [...board.tasks].reverse().filter((t) => (taskPart ? t.taskId === taskPart : true) && t.criteria.some((c) => c.id === idPart));
+  const candidates = [...board.tasks]
+    .reverse()
+    .filter((t) => (taskPart ? t.taskId === taskPart : true) && [...t.criteria, ...(t.sealed ?? [])].some((c) => c.id === idPart));
   // unqualified ids prefer the winning lane in a comparison, else the latest task that has them
   const task = (!taskPart && winner ? candidates.find((t) => t.taskId === winner) : undefined) ?? candidates[0];
   if (!task) return undefined;
@@ -61,7 +63,7 @@ export function deriveClaims(draft: AnswerDraft, board: Board): Answer {
         statuses.push(r ? r.status : 'unknown');
         if (!hit || !r) continue;
         if (hit.task.amended.includes(hit.criterionId)) amended = true;
-        const crit = hit.task.criteria.find((x) => x.id === hit.criterionId);
+        const crit = [...hit.task.criteria, ...(hit.task.sealed ?? [])].find((x) => x.id === hit.criterionId);
         if (r.status === 'pass' && crit) strengths.push(criterionStrength(crit.check));
         // Only criteria that were actually checked carry evidence; an unverified claim gets none.
         if (r.status !== 'unverifiable') {

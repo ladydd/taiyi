@@ -10,6 +10,7 @@ import {
   TripwireReport,
 } from './messages';
 import { Answer, AssessVerdict, Comparison, ReviewVerdict, VerifyReport, YinDecision } from './outcomes';
+import { Criterion, Fixture } from './checks';
 import { Actor, Id, Purpose, RelPath, Seat } from './primitives';
 
 const Usage = z.object({
@@ -44,6 +45,8 @@ export const PAYLOADS = {
     error: z.string(),
     attempts: z.number().int().positive(),
   }),
+  /** The sealed part of a task's exam, recorded before the dispatch. Not an S-line message: it never reaches the executor. */
+  'exam.sealed': z.object({ taskId: Id, criteria: z.array(Criterion), fixtures: z.array(Fixture) }),
   's.task.dispatch': TaskDispatch,
   'gate.assess': z.object({
     taskId: Id,

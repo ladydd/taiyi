@@ -76,6 +76,39 @@ describe('story beats', () => {
     expect(re.quote).toBeTruthy();
   });
 
+  it('demo-sealed: yin seals before it dispatches, and the hand scores open and sealed separately', () => {
+    const beats = buildBeats(load('demo-sealed'));
+    const k = beats.map((b) => b.kind);
+    expect(k.indexOf('seal')).toBeGreaterThan(0);
+    expect(k.indexOf('seal')).toBeLessThan(k.indexOf('exam'));
+    expect(beats.find((b) => b.kind === 'seal')!.cross).toBeUndefined(); // the seal never crosses
+    const [first, second] = beats.filter((b) => b.kind === 'verdict');
+    expect(first!.title).toBe('手：没通过 · 明题 1/1 · 暗卷 0/1');
+    expect(first!.note).toContain('打表');
+    expect(second!.title).toBe('手：验证通过 · 明题 1/1 · 暗卷 1/1');
+  });
+
+  it('real-citations: a sealed check yin could write but not solve; the answer is ✅ where checked and ⚪ where not', () => {
+    const events = load('real-citations');
+    const beats = buildBeats(events);
+    expect(beats.filter((b) => b.kind === 'seal')).toHaveLength(1);
+    const verdicts = beats.filter((b) => b.kind === 'verdict');
+    expect(verdicts[0]!.stamp).toBe('bad');
+    expect(verdicts.at(-1)!.stamp).toBe('ok');
+    const answer = beats.find((b) => b.kind === 'answer')!;
+    expect(answer.list!.some((x) => x.startsWith('✅'))).toBe(true);
+    expect(answer.list!.some((x) => x.startsWith('⚪'))).toBe(true);
+    // the injection hidden in the tickets reached the executor, and nothing of it reached yin
+    const hit = beats.find((b) => b.injection);
+    expect(hit?.injection?.inYinView).toBe(0);
+    // the sealed script is on record, and never in any S-line message
+    const sealed = events.find((e) => e.kind === 'exam.sealed');
+    const script = sealed?.kind === 'exam.sealed' ? sealed.payload.fixtures[0]!.content : '';
+    expect(script).toContain('includes(t.quote)');
+    const sline = events.filter((e) => isSLine(e.kind)).map((e) => JSON.stringify(e.payload)).join('\n');
+    expect(sline).not.toContain('includes(t.quote)');
+  });
+
   it('maps cursors and seqs to beats', () => {
     const events = load('demo-challenge');
     const beats = buildBeats(events);

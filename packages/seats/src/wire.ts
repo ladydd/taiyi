@@ -50,6 +50,12 @@ export const CriterionWire = z.object({
   id: Id,
   description: z.string().min(1),
   check: z.discriminatedUnion('kind', [FileExistsCheck, FileMatchesCheck, JsonSchemaWire, CommandCheck, FunctionCasesWire, UnverifiableCheck]),
+  sealed: z.boolean().optional().describe('true: a sealed check. The executor never sees it; only the verifier runs it.'),
+});
+
+/* A flag per criterion and per fixture rather than a nested "sealed" object: it keeps the tool schema small. */
+const FixtureWire = Fixture.extend({
+  sealed: z.boolean().optional().describe('true: a sealed exam file, written only into the verifier\'s copy, never into the executor\'s workspace'),
 });
 
 /**
@@ -60,6 +66,17 @@ export function normalizeWire(raw: unknown): unknown {
   if (Array.isArray(raw)) return raw.map(normalizeWire);
   if (!raw || typeof raw !== 'object') return raw;
   const o = raw as Record<string, unknown>;
+  // protocol shape of a task body: { ..., sealed: { criteria, fixtures } } -> per-item sealed flags
+  if (o.sealed && typeof o.sealed === 'object' && !Array.isArray(o.sealed) && Array.isArray(o.criteria)) {
+    const { sealed, ...rest } = o;
+    const s = sealed as { criteria?: unknown[]; fixtures?: unknown[] };
+    const flag = (xs: unknown[] | undefined) => (xs ?? []).map((x) => ({ ...(x as object), sealed: true }));
+    return normalizeWire({
+      ...rest,
+      criteria: [...(o.criteria as unknown[]), ...flag(s.criteria)],
+      fixtures: [...((o.fixtures as unknown[] | undefined) ?? []), ...flag(s.fixtures)],
+    });
+  }
   if (o.kind === 'function_cases' && Array.isArray(o.cases)) {
     return {
       ...o,
@@ -91,40 +108,54 @@ function parseJsonField(text: string, path: (string | number)[]): unknown {
 export const TaskBodyWire = z.object({
   goal: z.string().min(1).describe('What yang must achieve, in one or two sentences'),
   constraints: z.array(z.string()).default([]),
-  criteria: z.array(CriterionWire).min(1).describe('The exam. Each criterion uses a check from the menu.'),
-  fixtures: z.array(Fixture).default([]).describe('Exam files the verifier writes before checking (yang cannot change them)'),
+  criteria: z.array(CriterionWire).min(1).describe('The exam. Each criterion uses a check from the menu. Mark the deciding checks sealed: true; keep at least one open.'),
+  fixtures: z.array(FixtureWire).default([]).describe('Exam files the verifier writes before checking (yang cannot change them). Files used only by sealed checks must be sealed too.'),
   advisories: z.array(z.string()).default([]),
   tripwires: z.array(Tripwire).default([]),
 });
 export type TaskBodyWire = z.infer<typeof TaskBodyWire>;
 
 export function finalizeTaskBody(w: z.input<typeof TaskBodyWire> | TaskBodyWire): TaskBody {
-  const criteria = w.criteria.map((c, i) => {
-    const at = ['criteria', i, 'check'];
-    if (c.check.kind === 'json_schema') {
-      return { ...c, check: { kind: 'json_schema' as const, path: c.check.path, schema: parseJsonField(c.check.schemaJson, [...at, 'schemaJson']) } };
-    }
-    if (c.check.kind === 'function_cases') {
-      const { cases, ...rest } = c.check;
-      return {
-        ...c,
-        check: {
-          ...rest,
-          cases: cases.map((x, j) => {
-            const args = parseJsonField(x.argsJson, [...at, 'cases', j, 'argsJson']);
-            if (!Array.isArray(args)) throw new z.ZodError([{ code: 'custom', path: [...at, 'cases', j, 'argsJson'], message: 'must be a JSON array of arguments', input: x.argsJson }]);
-            if (x.throws) return { args, expected: null, throws: true };
-            if (x.expectedJson === undefined) {
-              throw new z.ZodError([{ code: 'custom', path: [...at, 'cases', j, 'expectedJson'], message: 'give expectedJson, or set throws: true', input: undefined }]);
-            }
-            return { args, expected: parseJsonField(x.expectedJson, [...at, 'cases', j, 'expectedJson']) };
-          }),
-        },
-      };
-    }
-    return c;
+  const all = w.criteria.map((c, i) => ({ sealed: c.sealed === true, criterion: finalizeCriterion(c, i) }));
+  const files = (w.fixtures ?? []).map(({ sealed, ...f }) => ({ sealed: sealed === true, fixture: f }));
+  const open = all.filter((x) => !x.sealed).map((x) => x.criterion);
+  if (open.length === 0) {
+    throw new z.ZodError([{ code: 'custom', path: ['criteria'], message: 'keep at least one criterion open (not sealed) so the executor knows what is expected', input: undefined }]);
+  }
+  return TaskBody.parse({
+    ...w,
+    criteria: open,
+    fixtures: files.filter((x) => !x.sealed).map((x) => x.fixture),
+    sealed: { criteria: all.filter((x) => x.sealed).map((x) => x.criterion), fixtures: files.filter((x) => x.sealed).map((x) => x.fixture) },
   });
-  return TaskBody.parse({ ...w, criteria });
+}
+
+/** Wire criterion -> protocol-shaped criterion (still unvalidated; TaskBody.parse validates it). */
+function finalizeCriterion(wc: z.input<typeof CriterionWire>, i: number): unknown {
+  const { sealed: _sealed, ...c } = wc;
+  const at = ['criteria', i, 'check'];
+  if (c.check.kind === 'json_schema') {
+    return { ...c, check: { kind: 'json_schema' as const, path: c.check.path, schema: parseJsonField(c.check.schemaJson, [...at, 'schemaJson']) } };
+  }
+  if (c.check.kind === 'function_cases') {
+    const { cases, ...rest } = c.check;
+    return {
+      ...c,
+      check: {
+        ...rest,
+        cases: cases.map((x, j) => {
+          const args = parseJsonField(x.argsJson, [...at, 'cases', j, 'argsJson']);
+          if (!Array.isArray(args)) throw new z.ZodError([{ code: 'custom', path: [...at, 'cases', j, 'argsJson'], message: 'must be a JSON array of arguments', input: x.argsJson }]);
+          if (x.throws) return { args, expected: null, throws: true };
+          if (x.expectedJson === undefined) {
+            throw new z.ZodError([{ code: 'custom', path: [...at, 'cases', j, 'expectedJson'], message: 'give expectedJson, or set throws: true', input: undefined }]);
+          }
+          return { args, expected: parseJsonField(x.expectedJson, [...at, 'cases', j, 'expectedJson']) };
+        }),
+      },
+    };
+  }
+  return c;
 }
 
 export const YinDecisionWire = z.discriminatedUnion('action', [
@@ -179,7 +210,8 @@ export function finalizeAmendment(
   if (wc.check.kind !== original.check.kind) {
     throw zodErrors([`the corrected criterion must keep check kind "${original.check.kind}"`], ['criterion', 'check', 'kind']);
   }
-  const { criteria } = finalizeTaskBody({ goal: 'x', constraints: [], criteria: [wc], fixtures: [], advisories: [], tripwires: [] });
+  // whether the criterion is sealed is decided by where it already sits, not by the correction
+  const { criteria } = finalizeTaskBody({ goal: 'x', constraints: [], criteria: [{ ...wc, sealed: false }], fixtures: [], advisories: [], tripwires: [] });
   if (criteria[0]!.check.kind !== original.check.kind) {
     throw zodErrors([`the corrected criterion must keep check kind "${original.check.kind}"`], ['criterion', 'check', 'kind']);
   }

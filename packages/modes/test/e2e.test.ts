@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -215,6 +215,85 @@ process.exit(JSON.parse(readFileSync('counts.json', 'utf8')).n === lines ? 0 : 1
     const board = await runner.run();
     expect(board.tasks[0]!.attempts[0]!.verify!.passed).toBe(false);
     expect(board.answer!.claims[0]!.status).toBe('failed');
+  });
+});
+
+describe('E2E-11 sealed exam: the executor sees the open examples, the hand holds the sealed cases', () => {
+  const SEALED_ARG = 'SEALED-ARG Foo';
+  const SEALED_FILE = 'SEALED-FIXTURE-55';
+  const respond = (args: unknown) => ({ toolCalls: [{ name: 'respond', arguments: args }] });
+  const HARDCODED = `export function slugify(t: string): string {\n  if (t === 'Hello World') return 'hello-world';\n  return '';\n}\n`;
+  const REAL = `export function slugify(t: string): string {\n  return t.trim().toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');\n}\n`;
+  const script: Script = {
+    'yin:yin.plan': [
+      respond({
+        goal: 'implement slugify(title) in src/slugify.ts: lower case, runs of non-alphanumerics become one "-", no leading or trailing "-"',
+        criteria: [{ id: 'c1', description: 'the open example', check: { kind: 'function_cases', module: 'src/slugify.ts', export: 'slugify', cases: [{ args: ['Hello World'], expected: 'hello-world' }] } }],
+        sealed: {
+          criteria: [
+            {
+              id: 's1',
+              description: 'sealed cases',
+              check: { kind: 'function_cases', module: 'src/slugify.ts', export: 'slugify', cases: [{ args: [SEALED_ARG], expected: 'sealed-arg-foo' }, { args: ['  A  b '], expected: 'a-b' }] },
+            },
+          ],
+          fixtures: [{ path: 'exam/secret.txt', content: SEALED_FILE }],
+        },
+      }),
+    ],
+    'yang:yang.assess': [respond({ verdict: 'accept' }), respond({ verdict: 'accept' })],
+    'yang:yang.execute': [
+      { toolCalls: [{ name: 'write_file', arguments: { path: 'src/slugify.ts', content: HARDCODED } }] },
+      { toolCalls: [{ name: 'deliver', arguments: { summary: 'slugify done, the example passes' } }] },
+      { toolCalls: [{ name: 'write_file', arguments: { path: 'src/slugify.ts', content: REAL } }] },
+      { toolCalls: [{ name: 'deliver', arguments: { summary: 'slugify implements the rule' } }] },
+    ],
+    'yang:yang.review': [respond({ verdict: 'accept' })],
+    'yin:yin.replan': [respond({ action: 'redispatch', taskId: 'T1', lesson: 'implement the rule, not the example' }), respond({ action: 'finish' })],
+    'yin:yin.answer': [respond({ text: 'slugify is implemented', claims: [{ text: 'slugify follows the rule', criterionIds: ['c1', 's1'] }] })],
+  };
+
+  it('hard-coding the visible example fails the sealed cases; the real rule passes; sealed content never reaches the executor while it works', async () => {
+    const runDir = mkdtempSync(join(tmpdir(), 'taiyi-e2e-'));
+    dirs.push(runDir);
+    const yin = scripted(script, 'scripted-yin');
+    const yang = scripted(script, 'scripted-yang');
+    const log = new JsonlEventLog(runDir, 'run-sealed');
+    const runner = new Runner({
+      prompt: 'write slugify',
+      log,
+      mode: dispatchExecute({ ...DEFAULT_BUDGETS, maxChallenges: 1 }),
+      models: { yin, yang },
+      runDir,
+      commands: ['node'],
+    });
+    const board = await runner.run();
+    const events = log.read();
+
+    // the sealed exam is on record before anything is dispatched
+    const sealedAt = events.find((e) => e.kind === 'exam.sealed')!.seq;
+    expect(sealedAt).toBeLessThan(events.find((e) => e.kind === 's.task.dispatch')!.seq);
+    expect(events.filter((e) => isSLine(e.kind)).map((e) => JSON.stringify(e.payload)).join('\n')).not.toContain(SEALED_ARG);
+
+    // attempt 1: the hard-coded example passes the open check and fails the sealed one
+    const first = board.tasks[0]!.attempts[0]!.verify!;
+    expect(first.results.map((r) => [r.criterionId, r.status])).toEqual([['c1', 'pass'], ['s1', 'fail']]);
+    expect(first.passed).toBe(false);
+    // attempt 2: the real rule passes everything, and the answer is verified on both
+    expect(board.tasks[0]!.attempts[1]!.verify!.passed).toBe(true);
+    expect(board.answer!.claims[0]!.status).toBe('verified');
+
+    // the executor never saw the sealed exam while assessing or working...
+    const working = JSON.stringify(yang.requests.filter((r) => r.tag === 'yang:yang.assess' || r.tag === 'yang:yang.execute'));
+    expect(working).toContain('Hello World');
+    expect(working).not.toContain(SEALED_ARG);
+    // ...the sealed file never reached it at all, nor its workspace
+    expect(JSON.stringify(yang.requests)).not.toContain(SEALED_FILE);
+    expect(existsSync(join(runDir, 'workspace', 'exam', 'secret.txt'))).toBe(false);
+    // only the failing sealed check was disclosed, to the instance reviewing the failure
+    expect(JSON.stringify(yang.requests.filter((r) => r.tag === 'yang:yang.review'))).toContain(SEALED_ARG);
+    // yin wrote the sealed exam and sees it on its board
+    expect(yinSaw(yin)).toContain('[sealed: the executor cannot see it]');
   });
 });
 

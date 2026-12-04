@@ -44,7 +44,7 @@ const INLINE_CODE = ['-e', '--eval', '-p', '--print'];
  * swap a fixture script for inline code, and the exam as a whole must still pass the lint.
  * Returns errors; an empty list means the correction is acceptable.
  */
-export function amendmentErrors(original: Criterion, corrected: Criterion, task: Pick<TaskBody, 'criteria' | 'fixtures'>): string[] {
+export function amendmentErrors(original: Criterion, corrected: Criterion, task: ExamParts): string[] {
   const errors: string[] = [];
   const a = original.check;
   const b = corrected.check;
@@ -63,16 +63,45 @@ export function amendmentErrors(original: Criterion, corrected: Criterion, task:
     if (norm(a.module) !== norm(b.module) || a.export !== b.export) errors.push(`the corrected criterion must test the same function (${a.module}#${a.export})`);
     if (b.cases.length < a.cases.length) errors.push(`the correction may fix cases but not drop them: ${a.cases.length} before, ${b.cases.length} after`);
   }
-  const criteria = task.criteria.map((c) => (c.id === original.id ? corrected : c));
-  errors.push(...lintExam({ criteria, fixtures: task.fixtures }).errors);
+  const swap = (list: readonly Criterion[]) => list.map((c) => (c.id === original.id ? corrected : c));
+  errors.push(
+    ...lintExam({
+      criteria: swap(task.criteria),
+      fixtures: task.fixtures,
+      ...(task.sealed ? { sealed: { criteria: swap(task.sealed.criteria), fixtures: task.sealed.fixtures } } : {}),
+    }).errors,
+  );
   return errors;
 }
 
-export function lintExam(task: Pick<TaskBody, 'criteria' | 'fixtures'>): LintResult {
+export type ExamParts = Pick<TaskBody, 'criteria' | 'fixtures'> & { sealed?: { criteria: readonly Criterion[]; fixtures: readonly TaskBody['fixtures'][number][] } };
+
+/**
+ * The rules apply to the whole exam, open and sealed together: a sealed script must be a fixture like
+ * any other. Sealed cases must not repeat open ones, or the seal hides nothing.
+ */
+export function lintExam(task: ExamParts): LintResult {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const checks = task.criteria.map((c) => ({ id: c.id, check: c.check }));
-  const fixtures = new Set(task.fixtures.map((f) => norm(f.path)));
+  const sealed = task.sealed ?? { criteria: [], fixtures: [] };
+  const all = [...task.criteria, ...sealed.criteria];
+  const checks = all.map((c) => ({ id: c.id, check: c.check }));
+  const fixtures = new Set([...task.fixtures, ...sealed.fixtures].map((f) => norm(f.path)));
+
+  const caseKey = (module: string, exportName: string, args: unknown[]) => `${norm(module)}#${exportName}#${JSON.stringify(args)}`;
+  const openCases = new Set<string>();
+  for (const c of task.criteria) {
+    const k = c.check;
+    if (k.kind === 'function_cases') for (const x of k.cases) openCases.add(caseKey(k.module, k.export, x.args));
+  }
+  for (const c of sealed.criteria) {
+    const k = c.check;
+    if (k.kind !== 'function_cases') continue;
+    const repeated = k.cases.filter((x) => openCases.has(caseKey(k.module, k.export, x.args)));
+    if (repeated.length) {
+      errors.push(`sealed criterion ${c.id} repeats ${repeated.length} open case(s) (${repeated.map((x) => JSON.stringify(x.args)).join(', ')}); a sealed case the executor can see hides nothing`);
+    }
+  }
 
   if (!checks.some((c) => c.check.kind !== 'unverifiable')) {
     errors.push('the exam has no verifiable criterion; at least one criterion must use a check from the menu');

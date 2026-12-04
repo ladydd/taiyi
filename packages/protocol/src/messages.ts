@@ -6,6 +6,17 @@ import { Id, RelPath, Seat, SeqPointer } from './primitives';
  * The S-line. Only these messages cross between yin and yang.
  */
 
+/**
+ * The sealed part of an exam: checks and their files that the executor never sees. It is recorded by
+ * the dojo before the task is dispatched (so it is fixed before any work starts), never crosses the
+ * S-line, and is laid out only in the verifier's copy.
+ */
+export const SealedExam = z.object({
+  criteria: z.array(Criterion).max(20).default([]),
+  fixtures: z.array(Fixture).max(20).default([]),
+});
+export type SealedExam = z.infer<typeof SealedExam>;
+
 /** What yin writes when it sets a task. The dojo adds taskId, attempt, budget and lesson. */
 export const TaskBody = z
   .object({
@@ -15,6 +26,7 @@ export const TaskBody = z
     fixtures: z.array(Fixture).max(20).default([]),
     advisories: z.array(z.string().min(1).max(2000)).max(20).default([]),
     tripwires: z.array(Tripwire).max(10).default([]),
+    sealed: SealedExam.default({ criteria: [], fixtures: [] }),
   })
   .superRefine((body, ctx) => {
     const seen = new Set<string>();
@@ -23,6 +35,16 @@ export const TaskBody = z
         ctx.addIssue({ code: 'custom', path: ['criteria', i, 'id'], message: `duplicate criterion id "${c.id}"` });
       }
       seen.add(c.id);
+    });
+    body.sealed.criteria.forEach((c, i) => {
+      if (seen.has(c.id)) {
+        ctx.addIssue({ code: 'custom', path: ['sealed', 'criteria', i, 'id'], message: `duplicate criterion id "${c.id}" (ids are shared by open and sealed criteria)` });
+      }
+      seen.add(c.id);
+    });
+    const files = new Set(body.fixtures.map((f) => f.path));
+    body.sealed.fixtures.forEach((f, i) => {
+      if (files.has(f.path)) ctx.addIssue({ code: 'custom', path: ['sealed', 'fixtures', i, 'path'], message: `fixture path "${f.path}" is used by both an open and a sealed fixture` });
     });
     const tw = new Set<string>();
     body.tripwires.forEach((t, i) => {

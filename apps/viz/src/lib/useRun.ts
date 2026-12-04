@@ -93,7 +93,7 @@ export function useRun(source: Source | null): RunState {
     };
     es.onmessage = onEvent;
     // the server names each SSE event after its kind
-    const kinds = ['run.started', 'seat.invoked', 'seat.disposed', 'seat.output_invalid', 's.task.dispatch', 'gate.assess', 's.dissent', 's.ruling',
+    const kinds = ['run.started', 'seat.invoked', 'seat.disposed', 'seat.output_invalid', 'exam.sealed', 's.task.dispatch', 'gate.assess', 's.dissent', 's.ruling',
       'yang.tool.call', 'yang.tool.result', 's.tripwire', 's.task.delivery', 'yang.exhausted', 'gate.verify', 'gate.review', 's.challenge', 's.amend',
       'gate.lint', 'gate.compare', 'yin.decision', 's.abort', 'dojo.violation', 'run.answer', 'run.finished', 'run.failed', 'run.aborted'];
     for (const k of kinds) es.addEventListener(k, onEvent as EventListener);

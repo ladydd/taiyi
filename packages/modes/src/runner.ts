@@ -6,6 +6,7 @@ import {
   type Criterion,
   type EventDraft,
   type ExamAmendment,
+  type Fixture,
   type InputFile,
   type Ruling,
   type Seat,
@@ -200,6 +201,20 @@ export class Runner<S> {
       .map((e) => e.payload);
   }
 
+  /** The sealed part of a task's exam, with upheld amendments applied. Empty when yin sealed nothing. */
+  private sealedOf(taskId: string): { criteria: Criterion[]; fixtures: Fixture[] } {
+    const e = this.eventsOf('exam.sealed', taskId).pop();
+    if (!e) return { criteria: [], fixtures: [] };
+    const amendments: ExamAmendment[] = this.eventsOf('s.amend', taskId).map((x) => x.payload);
+    return { criteria: applyAmendments(e.payload.criteria, amendments), fixtures: e.payload.fixtures };
+  }
+
+  /** Record the sealed exam. It is appended before the dispatch, so it is fixed before any work starts. */
+  private emitSealed(taskId: string, sealed: { criteria: readonly Criterion[]; fixtures: readonly Fixture[] }, actor: 'yin' | 'dojo' = 'yin'): void {
+    if (!sealed.criteria.length && !sealed.fixtures.length) return;
+    this.emit({ kind: 'exam.sealed', actor, taskId, payload: { taskId, criteria: [...sealed.criteria], fixtures: [...sealed.fixtures] } });
+  }
+
   /** The effective exam: the first dispatch's criteria plus every upheld amendment, in order. */
   private effectiveCriteria(taskId: string): Criterion[] {
     const first = this.eventsOf('s.task.dispatch', taskId)[0];
@@ -255,7 +270,9 @@ export class Runner<S> {
         switch (a.purpose) {
           case 'yin.plan': {
             const body = await yinPlan(env, { prompt, board: this.board(), commands: this.o.commands, examCheck });
-            this.emitDispatch(newDispatch(a.taskId ?? this.nextTaskId(), body, this.taskBudget(), a.executor ?? 'yang'), lintExam(body).warnings);
+            const taskId = a.taskId ?? this.nextTaskId();
+            this.emitSealed(taskId, body.sealed);
+            this.emitDispatch(newDispatch(taskId, body, this.taskBudget(), a.executor ?? 'yang'), lintExam(body).warnings);
             return;
           }
           case 'yang.assess':
@@ -304,9 +321,16 @@ export class Runner<S> {
             return;
           }
           case 'yang.review': {
-            const task = { ...this.dispatchOf(a.taskId, a.attempt), criteria: this.effectiveCriteria(a.taskId) };
-            const report = this.latestOf('gate.verify', a.taskId, a.attempt).payload;
-            const verdict = await reviewFailure(env, { task, rulings: this.rulingsOf(a.taskId, a.attempt), report });
+            // The reviewing executor sees the open exam and only those sealed checks that failed:
+            // enough to appeal a wrong one, nothing about the sealed checks it passed.
+            const full = this.latestOf('gate.verify', a.taskId, a.attempt).payload;
+            const sealed = this.sealedOf(a.taskId).criteria;
+            const failed = new Set(full.results.filter((r) => r.status === 'fail' || r.status === 'error').map((r) => r.criterionId));
+            const disclosedCriteria = sealed.filter((c) => failed.has(c.id));
+            const hidden = new Set(sealed.filter((c) => !failed.has(c.id)).map((c) => c.id));
+            const report = { ...full, results: full.results.filter((r) => !hidden.has(r.criterionId)) };
+            const task = { ...this.dispatchOf(a.taskId, a.attempt), criteria: [...this.effectiveCriteria(a.taskId), ...disclosedCriteria] };
+            const verdict = await reviewFailure(env, { task, rulings: this.rulingsOf(a.taskId, a.attempt), report, disclosed: disclosedCriteria.map((c) => c.id) });
             this.emit({ kind: 'gate.review', actor: task.executor, taskId: a.taskId, payload: { taskId: a.taskId, attempt: a.attempt, verdict } });
             if (verdict.verdict === 'challenge') {
               this.emit({
@@ -328,11 +352,12 @@ export class Runner<S> {
           case 'yin.adjudicate': {
             const challenge = this.latestOf('s.challenge', a.taskId, a.attempt).payload;
             const criteria = this.effectiveCriteria(a.taskId);
-            const criterion = criteria.find((c) => c.id === challenge.criterionId);
+            const sealed = this.sealedOf(a.taskId);
+            const criterion = [...criteria, ...sealed.criteria].find((c) => c.id === challenge.criterionId);
             if (!criterion) throw new Error(`challenged criterion ${challenge.criterionId} is not in the exam`);
             const task = { ...this.dispatchOf(a.taskId, a.attempt), criteria };
             // a correction may fix the exam, never weaken it: checked by the gates, not by yin's judgement
-            const amendCheck = (corrected: Criterion) => amendmentErrors(criterion, corrected, { criteria, fixtures: task.fixtures });
+            const amendCheck = (corrected: Criterion) => amendmentErrors(criterion, corrected, { criteria, fixtures: task.fixtures, sealed });
             const r = await yinAdjudicate(env, { prompt, board: this.board(), task, challenge, criterion, amendCheck });
             this.emit({
               kind: 's.amend',
@@ -363,8 +388,9 @@ export class Runner<S> {
           workspace: this.workspaceFor(task.executor),
           verifyDir: join(this.o.runDir, 'verify', `${a.taskId}-${a.attempt}${verifyRound ? `-r${verifyRound}` : ''}`),
           tmpDir: this.tmpDir,
-          criteria: this.effectiveCriteria(a.taskId),
-          fixtures: task.fixtures,
+          // the hand checks the whole exam: open and sealed
+          criteria: [...this.effectiveCriteria(a.taskId), ...this.sealedOf(a.taskId).criteria],
+          fixtures: [...task.fixtures, ...this.sealedOf(a.taskId).fixtures],
           inputs: this.o.inputs ?? [],
           commandAllowlist: this.o.commands,
           spawner: this.spawner,
@@ -376,11 +402,18 @@ export class Runner<S> {
       }
       case 'dispatch': {
         const d = a.decision;
+        // a redispatch keeps the task id, so it keeps the sealed exam recorded for it
         if (d.action === 'redispatch') this.emitDispatch(buildRedispatch(this.dispatchOf(d.taskId), d, this.effectiveCriteria(d.taskId)));
-        else this.emitDispatch(newDispatch(this.nextTaskId(), d.task, this.taskBudget()), lintExam(d.task).warnings);
+        else {
+          const taskId = this.nextTaskId();
+          this.emitSealed(taskId, d.task.sealed);
+          this.emitDispatch(newDispatch(taskId, d.task, this.taskBudget()), lintExam(d.task).warnings);
+        }
         return;
       }
       case 'lane':
+        // the other lane gets the same exam, sealed part included (recorded by the dojo, copied mechanically)
+        this.emitSealed(a.taskId, this.sealedOf(a.fromTaskId), 'dojo');
         this.emitDispatch(buildLane({ ...this.dispatchOf(a.fromTaskId, 1), criteria: this.effectiveCriteria(a.fromTaskId) }, a.taskId, a.executor));
         return;
       case 'compare':

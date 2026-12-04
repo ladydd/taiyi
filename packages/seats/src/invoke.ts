@@ -183,7 +183,10 @@ export function assessTask(env: SeatEnv, input: { task: TaskDispatch; rulings: r
 }
 
 /** After a failed verification: accept the failure, or challenge one failing criterion of the exam. */
-export function reviewFailure(env: SeatEnv, input: { task: TaskDispatch; rulings: readonly Ruling[]; report: VerifyReport }): Promise<ReviewVerdict> {
+export function reviewFailure(
+  env: SeatEnv,
+  input: { task: TaskDispatch; rulings: readonly Ruling[]; report: VerifyReport; disclosed?: readonly string[] },
+): Promise<ReviewVerdict> {
   const failing = new Set(input.report.results.filter((r) => r.status === 'fail').map((r) => r.criterionId));
   return structured(env, 'yang.review', reviewPrompt(input), ReviewVerdict, (w) => {
     if (w.verdict === 'challenge' && !failing.has(w.criterionId)) {

@@ -56,6 +56,11 @@ export function formatEvent(e: TaiyiEvent): string | null {
       return null;
     case 'seat.output_invalid':
       return `${n} ${red(`! ${e.payload.purpose} gave invalid output ${e.payload.attempts}x: ${short(e.payload.error, 120)}`)}`;
+    case 'exam.sealed': {
+      const p = e.payload;
+      const crit = p.criteria.map((c) => `       ${dim(c.id)} ${c.check.kind} ${dim(c.description)}`).join('\n');
+      return `${n}   ${bold('阴')} ${yellow('封存暗卷')} ${p.taskId}: ${p.criteria.length} 条检查、${p.fixtures.length} 个文件 ${dim('(不过 S 线，执行者看不到)')}\n${crit}`;
+    }
     case 's.task.dispatch': {
       const p = e.payload;
       const crit = p.criteria.map((c) => `       ${dim(c.id)} ${c.check.kind} ${dim(c.description)}`).join('\n');

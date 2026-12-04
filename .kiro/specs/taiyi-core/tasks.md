@@ -152,6 +152,12 @@
   - `unsafeNodeArgs` 增加 `--inspect*`、`--debug*`
   - Node 22 兼容：按版本自动加 `--experimental-strip-types`（< 22.18）和 `--experimental-permission`（< 22.13）
   - 测试：`packages/gates/test/redteam.test.ts`、`amendmentErrors` 单元测试、E2E-10
+- [x] 21. 暗卷（防"面向考卷打表"）
+  - 协议：`TaskBody.sealed { criteria, fixtures }`；新事件 `exam.sealed`（不是 S 线消息），在派活之前落盘；开放与暗卷共用 id 空间、fixture 路径不重复
+  - 座位：wire 用逐项 `sealed: true` 标记（工具 schema 不膨胀），`finalizeTaskBody` 拆分；至少保留一条明题；阴的战况板标出暗卷；出题规则要求把决定性检查封存，暗卷用例不得重复明题
+  - 门：体检对明题与暗卷合并检查，暗卷用例重复明题即报错；修正规则同时覆盖暗卷
+  - 模式：verify 合并明题与暗卷；复核的执行者只看到没过的暗卷条目；重派沿用同一 taskId 的暗卷；dual 的第二条线由道场机械复制暗卷
+  - 测试：E2E-11 哨兵（暗卷参数与文件从不出现在阳干活时的请求和工作区里），打表被暗卷拦下、重派后通过；lint 与 wire 单元测试；离线演示 `taiyi demo --sealed` 与回放录像 `demo-sealed`
 - [x] 10. 收尾
   - [x] 10.1（Gemini 已完成；DeepSeek 按用户决定不再测试）用真实模型配置跑一次冒烟测试：DeepSeek 和 Gemini 各当一次阴、各当一次阳，重点检查多轮工具调用和结构化输出是否正常，把发现的问题记录下来（不放进 CI）
   - [x] 10.2 编写 README：一句话定位、S 线和两道门的示意图、快速开始（包括离线演示：`provider: scripted`）、已知限制（没有容器隔离）、Kiro 使用说明（spec、steering）

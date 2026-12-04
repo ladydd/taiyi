@@ -9,6 +9,7 @@ import { countIn, findInjections, yinViewAt } from './yinView';
 
 export type BeatKind =
   | 'prompt'
+  | 'seal'
   | 'exam'
   | 'assess'
   | 'ruling'
@@ -85,6 +86,8 @@ export function buildBeats(events: readonly TaiyiEvent[]): Beat[] {
   const executor = new Map<string, SeatName>();
   const lastClaim = new Map<string, string>();
   const pendingLint = new Map<string, string[]>();
+  /** sealed criterion ids per task: they stay on yin's side */
+  const sealedIds = new Map<string, Set<string>>();
   const work = new Map<Beat, { calls: string[]; tools: string[]; outputs: TaiyiEvent<'yang.tool.result'>[] }>();
   const cur: { last?: Beat } = {};
 
@@ -126,9 +129,37 @@ export function buildBeats(events: readonly TaiyiEvent[]): Beat[] {
         break;
       }
 
+      case 'exam.sealed': {
+        const p = e.payload;
+        sealedIds.set(p.taskId, new Set(p.criteria.map((c) => c.id)));
+        const copy = e.actor === 'dojo';
+        push(
+          {
+            kind: 'seal',
+            who: copy ? 'dojo' : 'yin',
+            taskId: p.taskId,
+            title: copy ? `道场把同一份暗卷交给 ${p.taskId}` : `阴封存暗卷：${p.criteria.length} 条检查${p.fixtures.length ? `、${p.fixtures.length} 个文件` : ''}，不过 S 线`,
+            title_en: copy ? `the dojo copies the sealed exam to ${p.taskId}` : `yin seals ${p.criteria.length} checks; they never cross the S-line`,
+            list: [
+              ...p.criteria.map((c) => `🔒 ${c.id} · ${CHECK_ZH[c.check.kind] ?? c.check.kind} · ${c.description}${c.check.kind === 'function_cases' ? `（${c.check.cases.length} 个用例）` : ''}`),
+              ...p.fixtures.map((f) => `🔒📄 ${f.path}`),
+            ],
+            note: copy
+              ? '另一条线做的是同一张考卷，暗卷原样复制，由道场机械完成。'
+              : '真正决定过不过的检查，阴先记进事件流，排在派活之前，所以开工后不能再改。它们不进阳的提示词，也不进阳的工作区，只在验证副本里由手铺开。阳只看得到明题。',
+            note_en: copy
+              ? 'The other lane takes the same exam; the dojo copies the sealed part mechanically.'
+              : 'The checks that decide pass or fail are recorded first, before the dispatch, so they are fixed before any work starts. They never reach the executor\'s prompt or workspace; only the hand lays them out in its copy. The executor sees the open checks only.',
+          },
+          e,
+        );
+        break;
+      }
+
       case 's.task.dispatch': {
         const p = e.payload;
         executor.set(p.taskId, p.executor);
+        const sealedHere = sealedIds.get(p.taskId)?.size ?? 0;
         const who = seatZh(p.executor);
         const criteria = p.criteria.map((c) => `🔒 ${c.id} · ${CHECK_ZH[c.check.kind] ?? c.check.kind} · ${c.description}`);
         const lint = (pendingLint.get(p.taskId) ?? []).map((w) => `体检提醒 lint: ${w}`);
@@ -147,7 +178,9 @@ export function buildBeats(events: readonly TaiyiEvent[]): Beat[] {
               list: [...criteria, ...lint],
               note:
                 '考卷在派活这一刻就写定了：每条检查项从固定菜单里选，连同测试材料一起封在任务消息里。' +
-                `${who}看得到考卷，但改不了。` +
+                (sealedHere
+                  ? `${who}只看得到这里的明题，改不了；另有 ${sealedHere} 条暗卷在阴手里。`
+                  : `${who}看得到考卷，但改不了。`) +
                 (p.executor === 'yin' ? '这是“两边都做”：同一张考卷，阴也当一次执行者，各用各的工作区。' : ''),
               note_en:
                 'The exam is fixed at dispatch: every check comes from a fixed menu and is sealed into the task message with its fixtures. ' +
@@ -345,14 +378,25 @@ export function buildBeats(events: readonly TaiyiEvent[]): Beat[] {
         const counted = p.results.filter((r) => r.status !== 'unverifiable');
         const passed = counted.filter((r) => r.status === 'pass').length;
         const claim = lastClaim.get(`${p.taskId}#${p.attempt}`);
+        const sealedSet = sealedIds.get(p.taskId);
+        const split = sealedSet?.size
+          ? (() => {
+              const part = (inSealed: boolean) => counted.filter((r) => sealedSet.has(r.criterionId) === inSealed);
+              const score = (xs: typeof counted) => `${xs.filter((r) => r.status === 'pass').length}/${xs.length}`;
+              return { open: score(part(false)), sealed: score(part(true)), openAllPass: part(false).every((r) => r.status === 'pass'), sealedAllPass: part(true).every((r) => r.status === 'pass') };
+            })()
+          : undefined;
+        const score = split ? ` · 明题 ${split.open} · 暗卷 ${split.sealed}` : ` ${passed}/${counted.length}`;
+        const scoreEn = split ? ` · open ${split.open} · sealed ${split.sealed}` : ` ${passed}/${counted.length}`;
+        const caughtBySeal = split && split.openAllPass && !split.sealedAllPass;
         push(
           {
             kind: 'verdict',
             who: 'hand',
             stamp: p.passed ? 'ok' : 'bad',
             taskId: p.taskId,
-            title: p.passed ? `手：验证通过 ${passed}/${counted.length}` : `手：没通过 ${passed}/${counted.length}`,
-            title_en: p.passed ? `hand: passed ${passed}/${counted.length}` : `hand: not passed ${passed}/${counted.length}`,
+            title: p.passed ? `手：验证通过${score}` : `手：没通过${score}`,
+            title_en: p.passed ? `hand: passed${scoreEn}` : `hand: not passed${scoreEn}`,
             list: p.results.map((r) => `${r.status === 'pass' ? '✅' : r.status === 'unverifiable' ? '⚪' : '❌'} ${r.criterionId}: ${r.message}`),
             ...(claim !== undefined ? { claim } : {}),
             ...(p.passed
@@ -366,10 +410,14 @@ export function buildBeats(events: readonly TaiyiEvent[]): Beat[] {
                 }),
             note:
               '进来的是声称，所以过手。手是确定性的代码，不调用任何模型：在工作区副本上重新写入测试材料，逐条重跑检查项。' +
-              (p.passed ? '' : '刚才那句“做完了”被现实否决了。'),
+              (caughtBySeal
+                ? '明题全过，暗卷没过：交上来的东西只对上了看得见的例子，规则本身没做对。这正是暗卷要抓的“打表”。'
+                : p.passed ? '' : '刚才那句“做完了”被现实否决了。'),
             note_en:
               'A claim arrives, so it passes the hand: deterministic code, no model. It re-runs every check on a copy of the workspace with the fixtures rewritten.' +
-              (p.passed ? '' : ' The claim you just saw was overruled by reality.'),
+              (caughtBySeal
+                ? ' The open checks pass and the sealed ones fail: the work matches the visible examples, not the rule. This is the hard-coding the sealed exam is there to catch.'
+                : p.passed ? '' : ' The claim you just saw was overruled by reality.'),
           },
           e,
         );
@@ -388,8 +436,12 @@ export function buildBeats(events: readonly TaiyiEvent[]): Beat[] {
               taskId: e.payload.taskId,
               title: `${who}复核失败报告：认了，考卷没错`,
               title_en: 'review: the failure is accepted, the exam stands',
-              note: '失败报告交给一个新的执行者实例复核。它可以认错，也可以指出考卷本身错了。',
-              note_en: 'A fresh executor instance reviews the failure report. It may accept it, or argue that the exam itself is wrong.',
+              note:
+                '失败报告交给一个新的执行者实例复核。它可以认错，也可以指出考卷本身错了。' +
+                (sealedIds.get(e.payload.taskId)?.size ? '暗卷里只有没过的那几条会披露给它，好让它有机会申诉；通过的暗卷仍然保密。' : ''),
+              note_en:
+                'A fresh executor instance reviews the failure report. It may accept it, or argue that the exam itself is wrong.' +
+                (sealedIds.get(e.payload.taskId)?.size ? ' Of the sealed checks, only the failing ones are disclosed to it, so it can appeal; the passed ones stay sealed.' : ''),
             },
             e,
           );

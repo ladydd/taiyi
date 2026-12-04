@@ -32,6 +32,7 @@ const INFO: Record<string, KindInfo> = {
   'seat.invoked': { zh: '组装', en: 'seat assembled', tone: 'muted' },
   'seat.disposed': { zh: '销毁', en: 'seat disposed', tone: 'muted' },
   'seat.output_invalid': { zh: '输出不合法', en: 'invalid output', tone: 'bad' },
+  'exam.sealed': { zh: '封存暗卷', en: 'exam sealed', tone: 'yin' },
   's.task.dispatch': { zh: '任务下达', en: 'dispatch', dir: 'down', tone: 'yin' },
   's.ruling': { zh: '裁决', en: 'ruling', dir: 'down', tone: 'yin' },
   's.amend': { zh: '考卷裁定', en: 'exam ruling', dir: 'down', tone: 'yin' },
@@ -99,6 +100,8 @@ export function describe(e: TaiyiEvent): string {
   switch (e.kind) {
     case 'run.started':
       return e.payload.prompt;
+    case 'exam.sealed':
+      return `${e.payload.taskId}: ${e.payload.criteria.length} sealed checks, ${e.payload.fixtures.length} files`;
     case 's.task.dispatch':
       return `${e.payload.taskId}#${e.payload.attempt} ${e.payload.goal}`;
     case 's.task.delivery':

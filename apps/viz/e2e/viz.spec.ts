@@ -290,6 +290,19 @@ test.describe('story view', () => {
     await expect(page.locator('.n-stamp.ok')).toBeVisible();
   });
 
+  test('the sealed exam: sealed on yin’s side, hard-coding caught, open and sealed scored apart', async ({ page }) => {
+    await page.goto('./?rec=demo-sealed&step=2');
+    await expect(title(page)).toContainText('阴封存暗卷');
+    await expect(page.locator('.row.current .sealmark')).toBeVisible();
+    await expect(page.locator('.row.current.lane-yin')).toHaveCount(1); // stays on yin's side
+    await page.locator('.beat-card', { hasText: '暗卷 0/1' }).click();
+    await expect(title(page)).toContainText('明题 1/1 · 暗卷 0/1');
+    await expect(page.locator('.n-note')).toContainText('打表');
+    // the raw view marks the sealed check too
+    await page.getByRole('tab', { name: /原始事件/ }).click();
+    await expect(page.locator('.criterion.sealed .tag.sealed').first()).toBeVisible();
+  });
+
   test('step links are shareable and survive switching views', async ({ page }) => {
     await page.goto('./?rec=demo-challenge&step=7');
     await expect(stepCount(page)).toHaveText(/^7\//);

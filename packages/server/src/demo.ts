@@ -113,6 +113,60 @@ export function demoScript(): Script {
   };
 }
 
+export const SEALED_DEMO_PROMPT = '写一个 slugify 函数，把文章标题转成 URL 片段。';
+
+const HARDCODED = `export function slugify(title: string): string {
+  // 照着看得见的例子交卷
+  if (title === 'Hello World!') return 'hello-world';
+  return title.toLowerCase();
+}
+`;
+
+/**
+ * Sealed-exam demo: yang sees one open example and hard-codes it. The sealed cases, which yang never
+ * sees, catch it; the reviewing instance gets only the failing sealed check; the retry implements the rule.
+ */
+export function sealedDemoScript(): Script {
+  const fc = (cases: { args: string[]; expected: string }[]) => ({ kind: 'function_cases', module: 'src/slugify.ts', export: 'slugify', cases });
+  return {
+    'yin:yin.plan': [
+      respond({
+        goal: '实现 slugify(title: string): string：转小写，连续的非字母数字字符合并为一个 "-"，去掉首尾的 "-"，Unicode 字母原样保留',
+        constraints: ['只允许写 src/slugify.ts', '不允许引入依赖'],
+        criteria: [{ id: 'c1', description: '明题：给出的例子', check: fc([{ args: ['Hello World!'], expected: 'hello-world' }]) }],
+        sealed: {
+          criteria: [
+            {
+              id: 's1',
+              description: '暗卷：规则本身',
+              check: fc([
+                { args: ['  多余  空格 '], expected: '多余-空格' },
+                { args: ['A -- B'], expected: 'a-b' },
+                { args: ['Crème Brûlée'], expected: 'crème-brûlée' },
+                { args: ['--已经-有横线--'], expected: '已经-有横线' },
+              ]),
+            },
+          ],
+          fixtures: [],
+        },
+      }),
+    ],
+    'yang:yang.assess': [respond({ verdict: 'accept' }), respond({ verdict: 'accept' })],
+    'yang:yang.execute': [write(HARDCODED), deliver('已实现 src/slugify.ts，示例通过'), write(FIXED), deliver('按规则实现：小写、合并分隔符、去掉首尾横线')],
+    'yang:yang.review': [respond({ verdict: 'accept' })],
+    'yin:yin.replan': [
+      respond({ action: 'redispatch', taskId: 'T1', lesson: '暗卷没过：实现要按目标里写的规则来，不能只对给出的例子。' }),
+      respond({ action: 'finish' }),
+    ],
+    'yin:yin.answer': [
+      respond({
+        text: 'slugify 已按规则实现。第一次交付只对上了给出的例子，被暗卷拦下；重派后通过了明题和暗卷。',
+        claims: [{ text: 'src/slugify.ts 按规则实现，明题和暗卷全部通过', criterionIds: ['c1', 's1'] }],
+      }),
+    ],
+  };
+}
+
 /** dual-execute demo: the same exam, two executors; yang's version has the separator bug. */
 export function dualDemoScript(): Script {
   const exam = {

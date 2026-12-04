@@ -40,6 +40,8 @@ export interface BoardTask {
   goal: string;
   /** the effective exam: dispatched criteria with upheld amendments applied */
   criteria: Criterion[];
+  /** the effective sealed criteria: recorded by yin before the dispatch, never sent to the executor */
+  sealed: Criterion[];
   /** ids of criteria that were corrected after a challenge */
   amended: string[];
   lintWarnings: string[];
@@ -60,10 +62,12 @@ export interface Board {
   comparison?: Comparison;
   answer?: Answer;
   lastSeq: number;
+  /** sealed criteria recorded for a task that has not been dispatched yet */
+  pendingSealed: Record<string, Criterion[]>;
 }
 
 export function emptyBoard(): Board {
-  return { runId: '', prompt: '', inputs: [], status: 'running', tasks: [], used: { tasks: 0, redispatch: {}, challenges: {} }, decisions: [], lastSeq: 0 };
+  return { runId: '', prompt: '', inputs: [], status: 'running', tasks: [], used: { tasks: 0, redispatch: {}, challenges: {} }, decisions: [], lastSeq: 0, pendingSealed: {} };
 }
 
 function latest(board: Board, taskId: string | undefined): BoardAttempt | undefined {
@@ -82,11 +86,19 @@ export function reduceBoard(prev: Board, e: TaiyiEvent): Board {
       b.prompt = e.payload.prompt;
       b.inputs = e.payload.inputs;
       break;
+    case 'exam.sealed': {
+      const t = b.tasks.find((x) => x.taskId === e.payload.taskId);
+      if (t) t.sealed = e.payload.criteria;
+      else b.pendingSealed[e.payload.taskId] = e.payload.criteria;
+      break;
+    }
     case 's.task.dispatch': {
       const p = e.payload;
       let t = b.tasks.find((x) => x.taskId === p.taskId);
       if (!t) {
-        t = { taskId: p.taskId, executor: p.executor, goal: p.goal, criteria: p.criteria, amended: [], lintWarnings: [], attempts: [] };
+        const sealed = b.pendingSealed[p.taskId] ?? [];
+        delete b.pendingSealed[p.taskId];
+        t = { taskId: p.taskId, executor: p.executor, goal: p.goal, criteria: p.criteria, sealed, amended: [], lintWarnings: [], attempts: [] };
         b.tasks.push(t);
       } else {
         t.criteria = p.criteria; // a redispatch carries the effective exam
@@ -180,6 +192,7 @@ export function reduceBoard(prev: Board, e: TaiyiEvent): Board {
       }
       if (t && p.upheld && p.criterion) {
         t.criteria = t.criteria.map((c) => (c.id === p.criterionId ? p.criterion! : c));
+        t.sealed = t.sealed.map((c) => (c.id === p.criterionId ? p.criterion! : c));
         if (!t.amended.includes(p.criterionId)) t.amended.push(p.criterionId);
       }
       break;

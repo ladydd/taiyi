@@ -71,6 +71,18 @@ export function YinPanel({ board, visible, yinView, onToggleView }: { board: Boa
                       </div>
                     );
                   })}
+                  {(t.sealed ?? []).map((c) => {
+                    const res = latest?.verify?.results.find((x) => x.criterionId === c.id);
+                    return (
+                      <div className={`criterion sealed ${res?.status ?? 'pending'}`} key={c.id} title={res?.message}>
+                        <span className="mark">{mark(res?.status)}</span>
+                        <span className="cid">{c.id}</span>
+                        <span className="ckind">{checkLabel(c.check.kind)}</span>
+                        <span className="cdesc">{c.description}</span>
+                        <span className="tag sealed">🔒 暗卷 sealed</span>
+                      </div>
+                    );
+                  })}
                   {t.lintWarnings.map((w, i) => (
                     <div className="lint" key={i}>
                       体检 lint: {w}

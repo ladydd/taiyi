@@ -291,3 +291,53 @@ describe('renderBoardForYin', () => {
     expect(text).toContain('[evidence #9]');
   });
 });
+
+describe('sealed exam on the wire', () => {
+  const fcCheck = (args: string, expected: string) => ({ kind: 'function_cases', module: 'a.ts', export: 'f', cases: [{ argsJson: args, expectedJson: expected }] });
+  it('per-item sealed flags split into the open exam and the sealed part', () => {
+    const body = finalizeTaskBody(
+      TaskBodyWire.parse({
+        goal: 'g',
+        criteria: [
+          { id: 'c1', description: 'open', check: fcCheck('["x"]', '"x"') },
+          { id: 's1', description: 'sealed', check: fcCheck('["y"]', '"y"'), sealed: true },
+        ],
+        fixtures: [{ path: 'open.txt', content: 'o' }, { path: 'exam/s.mjs', content: 's', sealed: true }],
+      }),
+    );
+    expect(body.criteria.map((c) => c.id)).toEqual(['c1']);
+    expect(body.sealed.criteria.map((c) => c.id)).toEqual(['s1']);
+    expect(body.fixtures.map((f) => f.path)).toEqual(['open.txt']);
+    expect(body.sealed.fixtures.map((f) => f.path)).toEqual(['exam/s.mjs']);
+  });
+
+  it('the protocol shape { sealed: { criteria, fixtures } } is accepted too', () => {
+    const raw = normalizeWire({
+      goal: 'g',
+      criteria: [{ id: 'c1', description: 'open', check: { kind: 'function_cases', module: 'a.ts', export: 'f', cases: [{ args: ['x'], expected: 'x' }] } }],
+      sealed: { criteria: [{ id: 's1', description: 'sealed', check: { kind: 'function_cases', module: 'a.ts', export: 'f', cases: [{ args: ['y'], expected: 'y' }] } }], fixtures: [] },
+    });
+    const body = finalizeTaskBody(TaskBodyWire.parse(raw));
+    expect(body.sealed.criteria[0]!.check).toMatchObject({ kind: 'function_cases', cases: [{ args: ['y'], expected: 'y' }] });
+  });
+
+  it('an exam with nothing open is refused: the executor must know what is expected', () => {
+    expect(() =>
+      finalizeTaskBody(TaskBodyWire.parse({ goal: 'g', criteria: [{ id: 's1', description: 'sealed', check: fcCheck('["y"]', '"y"'), sealed: true }] })),
+    ).toThrow(/at least one criterion open/);
+  });
+
+  it('ids are shared: an open and a sealed criterion cannot both be c1', () => {
+    expect(() =>
+      finalizeTaskBody(
+        TaskBodyWire.parse({
+          goal: 'g',
+          criteria: [
+            { id: 'c1', description: 'open', check: fcCheck('["x"]', '"x"') },
+            { id: 'c1', description: 'sealed', check: fcCheck('["y"]', '"y"'), sealed: true },
+          ],
+        }),
+      ),
+    ).toThrow(/duplicate criterion id/);
+  });
+});

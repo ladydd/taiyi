@@ -16,6 +16,8 @@ export interface BoardView {
     executor?: Seat;
     goal: string;
     criteria: Criterion[];
+    /** sealed criteria: yin wrote them and sees them; the executor never does */
+    sealed?: Criterion[];
     amended?: string[];
     lintWarnings?: string[];
     attempts: {
@@ -51,7 +53,8 @@ export const CHECK_MENU = `Check menu (the ONLY ways a criterion can be verified
 - command { command, args, expectExitCode? (default 0), timeoutMs? }: run an allow-listed program in the workspace root and compare its exit code. Allowed programs: {COMMANDS}.
 - function_cases { module, export, cases: [{ argsJson, expectedJson } | { argsJson, throws: true }], timeoutMs? }: import the module (.ts or .js) from the workspace, call the exported function with each argument list and deep-compare the return value with the expected value, or require the call to throw (throws: true). argsJson is a JSON array of arguments (e.g. "[\\"a,b\\"]"), expectedJson is the expected value as JSON (e.g. "[\\"a\\",\\"b\\"]", "\\"x\\"", "42"). Write real JSON values, never a printed representation. Use throws: true for "must throw an error" requirements.
 - unverifiable { reason }: this criterion cannot be checked by a program. Say so honestly; it will be reported as unverified.
-Paths are relative to the workspace root. node runs .ts files directly (type stripping), so scripts may import .ts modules. Fixtures are exam files (for example a test script) that the verifier writes into the workspace right before checking, so yang cannot change them.`;
+Paths are relative to the workspace root. node runs .ts files directly (type stripping), so scripts may import .ts modules. Fixtures are exam files (for example a test script) that the verifier writes into the workspace right before checking, so yang cannot change them.
+Any criterion or fixture may be marked sealed: true. Sealed ones are recorded before the task is dispatched, never shown to the executor, and only laid out in the verifier's copy. At least one criterion must stay open.`;
 
 export function checkMenu(commands: readonly string[]): string {
   return CHECK_MENU.replace('{COMMANDS}', commands.length ? commands.join(', ') : 'none');
@@ -115,6 +118,7 @@ export function renderBoardForYin(board: BoardView): string {
     out.push(`Task ${t.taskId}${t.executor && t.executor !== 'yang' ? ` (executed by ${t.executor})` : ''}: ${t.goal}`);
     out.push(`  criteria (effective exam):`);
     for (const c of t.criteria) out.push(`    - ${criterionLine(c)}${t.amended?.includes(c.id) ? ' [corrected after a challenge]' : ''}`);
+    for (const c of t.sealed ?? []) out.push(`    - ${criterionLine(c)} [sealed: the executor cannot see it]${t.amended?.includes(c.id) ? ' [corrected after a challenge]' : ''}`);
     for (const w of t.lintWarnings ?? []) out.push(`  exam warning: ${w}`);
     for (const a of t.attempts) {
       out.push(`  attempt ${a.attempt}: ${a.outcome}${a.lesson ? ` (lesson given: ${a.lesson})` : ''}`);
@@ -171,6 +175,8 @@ const EXAM_RULES = [
   '- If the task produces code, at least one criterion must exercise behaviour (function_cases or command). Existence alone proves nothing.',
   '- A command check that runs a script must run a fixture (or inline the script with -e). Never run a script the executor writes: it could write one that always passes.',
   '- Double-check every expected value against the goal and your own rulings. A wrong expectation fails a correct solution.',
+  '- Seal the exam: mark the checks that decide pass or fail with sealed: true, and the fixture files they use too. The executor never sees sealed checks or sealed files. Keep one or two open checks as examples of what is expected; sealed cases must differ from the open ones. An executor that hard-codes the visible examples then still fails.',
+  '- When the result makes claims about an input (quotes, line numbers, counts, ids), verify the claims rather than redoing the work: e.g. a sealed fixture script that checks every cited line exists and every quote is an exact substring of that line.',
 ];
 
 export function yinPlanPrompt(input: { prompt: string; board: BoardView; commands: readonly string[] }): Prompt {
@@ -258,8 +264,11 @@ export function yinAdjudicatePrompt(input: { prompt: string; board: BoardView; t
 
 const EXECUTOR: Record<Seat, string> = { yang: 'YANG', yin: 'YIN (executing in this run)' };
 
-export function reviewPrompt(input: { task: TaskDispatch; rulings: readonly Ruling[]; report: VerifyReport }): Prompt {
+export function reviewPrompt(input: { task: TaskDispatch; rulings: readonly Ruling[]; report: VerifyReport; disclosed?: readonly string[] }): Prompt {
   const failing = input.report.results.filter((r) => r.status === 'fail' || r.status === 'error');
+  const disclosed = input.disclosed?.length
+    ? `Sealed checks you could not see while working, disclosed now because they failed: ${input.disclosed.join(', ')}. They are listed with the criteria above.`
+    : '';
   return {
     system: [
       `You are ${EXECUTOR[input.task.executor]}, the executor. A program verified your work against the exam and some criteria failed.`,
@@ -271,6 +280,7 @@ export function reviewPrompt(input: { task: TaskDispatch; rulings: readonly Ruli
     user: [
       taskText(input.task),
       rulingsText(input.rulings),
+      disclosed,
       `Verification results that did not pass:\n${failing
         .map((r) => `- ${r.criterionId} ${r.status}: ${r.message}${r.expected !== undefined ? ` (expected ${fmt(r.expected)}, actual ${fmt(r.actual)})` : ''}`)
         .join('\n')}`,

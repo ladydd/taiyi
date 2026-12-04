@@ -64,6 +64,7 @@ function Row({ b, i, current, future, onPick }: { b: Beat; i: number; current: b
           </span>
         )}
         {b.injection && <span className="blocked" title="stopped at the S-line">✕ 过不了 S 线</span>}
+        {b.kind === 'seal' && b.who === 'yin' && <span className="sealmark" title="the sealed exam stays on yin's side">🔒 不过 S 线</span>}
         {l === 'center' && card}
       </div>
       <div className="cell c-mouth">{l === 'mouth' && card}</div>
