@@ -10,6 +10,7 @@
     "viz:build": "pnpm --filter @taiyi/viz build",
     "viz:recordings": "tsx apps/viz/scripts/export-recordings.mjs",
     "test": "vitest run",
+    "test:e2e": "pnpm --filter @taiyi/viz e2e",
     "taiyi": "tsx packages/server/src/cli.ts",
     "demo": "tsx packages/server/src/cli.ts demo",
     "serve": "tsx packages/server/src/cli.ts serve"

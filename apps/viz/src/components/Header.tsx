@@ -59,7 +59,9 @@ export function Header({
           </select>
           <button type="submit">运行 run</button>
           {liveError && <span className="error">{liveError}</span>}
-          <span className="hint">needs <code>pnpm serve</code> on your machine</span>
+          <span className="hint">
+            needs <code>pnpm serve</code> on your machine, or <code>pnpm taiyi serve --demo</code> (no API key)
+          </span>
         </form>
       )}
     </header>

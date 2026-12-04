@@ -22,6 +22,10 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Playwright output
+test-results/
+playwright-report/
+
 # Dependencies and build output
 node_modules/
 dist/

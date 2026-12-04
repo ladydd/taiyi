@@ -52,7 +52,15 @@ export function App() {
             const runId = await startLiveRun(base, prompt, mode);
             setSource({ kind: 'live', base, runId });
           } catch (e) {
-            setLiveError(e instanceof Error ? e.message : String(e));
+            const msg = e instanceof Error ? e.message : String(e);
+            // A network-level failure (not an HTTP error from the server): server not running, or the
+            // browser blocked a public page from reaching this machine (Local Network Access).
+            const network = e instanceof TypeError;
+            setLiveError(
+              network
+                ? `${msg}: is \`pnpm taiyi serve --demo\` running at ${base}?${location.protocol === 'https:' ? ' If your browser asked about local network access, allow it and try again.' : ''}`
+                : msg,
+            );
           }
         }}
         liveError={liveError}

@@ -21,7 +21,7 @@ export class RunManager {
 
   constructor(
     readonly cfg: TaiyiConfig,
-    private readonly makeModels: () => Record<Seat, ChatModel> = () => buildSeatModels(cfg.seats),
+    private readonly makeModels: (mode: ModeId) => Record<Seat, ChatModel> = () => buildSeatModels(cfg.seats),
   ) {}
 
   private runsDir(): string {
@@ -32,11 +32,12 @@ export class RunManager {
     const runId = newRunId();
     const runDir = join(this.runsDir(), runId);
     const log = new JsonlEventLog(runDir, runId);
+    const modeId = opts.mode ?? this.cfg.mode.id;
     const runner = new Runner({
       prompt,
       log,
-      mode: createMode(opts.mode ?? this.cfg.mode.id, this.cfg.mode.budgets),
-      models: this.makeModels(),
+      mode: createMode(modeId, this.cfg.mode.budgets),
+      models: this.makeModels(modeId),
       runDir,
       commands: this.cfg.yang.commands,
       toolOutputMaxChars: this.cfg.yang.toolOutputMaxChars,

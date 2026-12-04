@@ -3,8 +3,7 @@ import { createApp } from './app';
 import { RunManager } from './runs';
 import type { TaiyiConfig } from './config';
 
-export async function serve(cfg: TaiyiConfig): Promise<void> {
-  const manager = new RunManager(cfg);
+export async function serve(cfg: TaiyiConfig, manager = new RunManager(cfg)): Promise<void> {
   const app = createApp(manager);
   await new Promise<void>((resolve) => {
     honoServe({ fetch: app.fetch, hostname: cfg.server.host, port: cfg.server.port }, (info) => {

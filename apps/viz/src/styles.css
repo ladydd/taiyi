@@ -116,6 +116,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* yang activity */
 .lanes { display: grid; gap: 10px; }
+/* minmax(0, …) lets lanes shrink below their content's width; plain 1fr made yang's panel overflow */
 .yang-panel.dual .lanes { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .lanes > *, .activity > * { min-width: 0; }
 .lane-title { font-size: 12px; color: var(--ink-dim); margin-bottom: 4px; }

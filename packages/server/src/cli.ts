@@ -19,6 +19,8 @@ Usage:
       --input <file|dir>          hand files to the executor (repeatable); yin sees only their names
   taiyi replay <runId>            replay a finished run from its event log
   taiyi serve                     start the HTTP + SSE server
+      --demo                      scripted models instead of the config (no API key needed)
+      --port <n>                  listen on this port (default 7788)
 
 Options:
   --config <path>                 config file (default: ./taiyi.config.json)
@@ -80,6 +82,24 @@ async function runAndPrint(manager: RunManager, prompt: string, opts: { mode?: M
   return board.status === 'finished' ? 0 : 1;
 }
 
+/** Browser origins a demo server accepts: the Vite dev server, vite preview, and the public replay site. */
+const DEMO_CORS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+  'https://ladydd.github.io',
+];
+
+/** A RunManager whose seats are the scripted demo models; the script follows the run's mode. */
+function demoManager(extra: Record<string, unknown>): RunManager {
+  const cfg = parseConfig({ seats: { yin: { provider: 'scripted', script: '-' }, yang: { provider: 'scripted', script: '-' } }, ...extra }, repoRoot());
+  return new RunManager(cfg, (mode) => {
+    const script = mode === 'dual-execute' ? dualDemoScript() : demoScript();
+    return { yin: scripted(script, 'scripted-yin'), yang: scripted(script, 'scripted-yang') };
+  });
+}
+
 /** Load API keys from a git-ignored .env at the repo root, if present. Existing env vars win. */
 function loadDotEnv(): void {
   const p = join(repoRoot(), '.env');
@@ -95,10 +115,7 @@ export async function main(argv: string[]): Promise<number> {
   switch (cmd) {
     case 'demo': {
       const mode = modeArg(rest) ?? 'dispatch-execute';
-      const cfg = parseConfig({ seats: { yin: { provider: 'scripted', script: '-' }, yang: { provider: 'scripted', script: '-' } }, mode: { id: mode } }, repoRoot());
-      const script = mode === 'dual-execute' ? dualDemoScript() : demoScript();
-      const manager = new RunManager(cfg, () => ({ yin: scripted(script, 'scripted-yin'), yang: scripted(script, 'scripted-yang') }));
-      return runAndPrint(manager, DEMO_PROMPT);
+      return runAndPrint(demoManager({ mode: { id: mode } }), DEMO_PROMPT);
     }
     case 'run': {
       const promptFile = arg('--prompt-file', rest);
@@ -133,7 +150,19 @@ export async function main(argv: string[]): Promise<number> {
     }
     case 'serve': {
       const { serve } = await import('./main');
-      await serve(config(rest));
+      const portArg = arg('--port', rest);
+      const port = portArg === undefined ? undefined : Number(portArg);
+      if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65536)) throw new ConfigError(`--port must be 1-65535, got "${portArg}"`);
+      if (rest.includes('--demo')) {
+        // Scripted models, no API key: every POST /runs replays the demo script (the prompt is recorded but not used).
+        const manager = demoManager({ server: { ...(port ? { port } : {}), corsOrigins: DEMO_CORS } });
+        await serve(manager.cfg, manager);
+        console.log('  demo mode: scripted models, no API key; every run replays the scripted walkthrough');
+      } else {
+        const cfg = config(rest);
+        if (port) cfg.server.port = port;
+        await serve(cfg);
+      }
       return new Promise<number>(() => {}); // keep running
     }
     default:

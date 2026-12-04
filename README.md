@@ -70,8 +70,16 @@ the same battle-board projection the backend uses.
 - **Answer card**: every mark with its strength and links to the evidence events.
 - **Dual lanes**: both executors side by side with the hand's comparison.
 
-Run it locally with `pnpm viz` (Vite dev server). With `pnpm serve` running, the "live" tab follows a
-new run over SSE.
+Run it locally with `pnpm viz` (Vite dev server). With `pnpm serve` running (or `pnpm taiyi serve --demo`
+for scripted models and no API key), the "live" tab starts a run and follows it over SSE.
+
+`pnpm test:e2e` drives the site in a real browser with Playwright: every recording loads to the end
+with no console errors and no horizontal overflow; step, play, pause, speed and seek; evidence chips
+jump to their event; yin's view contains the injected text 0 times while yang's tool output contains
+it; the dual comparison; and live runs streamed from `taiyi serve --demo`. The tests were checked
+against deliberate breakage (re-introducing the lane overflow, leaking tool output into yin's view)
+and fail in both cases. `VIZ_BASE_URL=https://ladydd.github.io/taiyi/ pnpm test:e2e` runs the same
+tests against the deployed site.
 
 ## What is enforced by code, not by prompts
 
@@ -93,8 +101,10 @@ Requirements: Node 22+ and pnpm.
 ```bash
 pnpm install
 pnpm test            # 116 tests: unit, property-based (fast-check) and end-to-end
+pnpm test:e2e        # 25 browser tests of the replay site (Playwright; uses the installed Edge on Windows)
 pnpm demo            # offline walkthrough, no API key needed
 pnpm demo --mode dual
+pnpm taiyi serve --demo   # HTTP + SSE server backed by the scripted models, no API key needed
 ```
 
 `pnpm demo` replays the walkthrough below with scripted models. Everything except the two models
