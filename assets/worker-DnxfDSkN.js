@@ -1,0 +1,4 @@
+(function(){let e=e=>self.postMessage(e);self.onmessage=async t=>{let{code:n,snapshot:r,example:i}=t.data,a=URL.createObjectURL(new Blob([n],{type:`text/javascript`}));try{let t=await import(
+/* @vite-ignore */
+a);if(typeof t.migrate!=`function`)throw Error(`the module does not export a function named migrate`);let n=t.migrate,o=performance.now(),s=n(structuredClone(r)),c=n(structuredClone(r)),l=performance.now()-o,u,d;try{u=n(structuredClone(i)),d=n({customers:[],orders:[]})}catch(e){u={threw:String(e?.message??e)}}e({ok:!0,a:JSON.parse(JSON.stringify(s??null)),b:JSON.parse(JSON.stringify(c??null)),ex:JSON.parse(JSON.stringify(u??null)),exEmpty:JSON.parse(JSON.stringify(d??null)),ms:l})}catch(t){e({ok:!1,error:String(t?.message??t)})}finally{URL.revokeObjectURL(a)}}})();
+//# sourceMappingURL=worker-DnxfDSkN.js.map
