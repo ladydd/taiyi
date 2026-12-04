@@ -121,16 +121,16 @@
   - [x] 9.3 实现 CLI：`taiyi run "<prompt>"`，打印时 S 线方向用 `═══▶` 和 `◀═══` 表示，两道门用 `[嘴]` 和 `[手]` 表示，回答用 ✅ ❌ ⚪ 标出状态；`taiyi replay <runId>`
     - _Requirements: 12.5, 12.6_
 
-- [ ] 11. 考卷质疑（需求 14）
+- [x] 11. 考卷质疑（需求 14）
   - [x] 11.1 协议：`s.challenge`、`s.amend`、`gate.review`；Purpose 增加 `yang.review`、`yin.adjudicate`；Budgets 增加 `maxChallenges`
   - [x] 11.2 seats：`yang.review` 和 `yin.adjudicate` 的 prompt、wire、`finalizeAmendment`（ID 与检查类型不变）
   - [x] 11.3 modes：REVIEWING / ADJUDICATING 状态；有效考卷 `applyAmendments`；重验同一次尝试；重派沿用修正后的考卷
   - [x] 11.4 E2E：错误的期望值被质疑、被修正、重验通过，回答带 `amended`；驳回时进入 replan
-- [ ] 12. 考卷体检与强度（需求 15）
+- [x] 12. 考卷体检与强度（需求 15）
   - [x] 12.1 gates：`lintExam`、`criterionStrength`，单元测试覆盖每条规则
   - [x] 12.2 seats：`examCheck` 注入 `yinPlan` 和 `dispatch` 决策；体检错误反馈给阴重出
   - [x] 12.3 回答结论带 `strength`；`gate.lint` 记录警告；CLI 显示强度
-- [ ] 13. dual-execute 模式（需求 16）
+- [x] 13. dual-execute 模式（需求 16）
   - [x] 13.1 协议：`TaskDispatch.executor`；Purpose 增加 `yin.assess`、`yin.execute`；`gate.compare`
   - [x] 13.2 modes：`dualExecute` 状态机、`compareLanes`、按执行者分工作区；P6 终止性属性测试覆盖新模式
   - [x] 13.3 server：`mode.id`、`--mode dual`、`POST /runs { mode }`；离线演示 `pnpm demo --mode dual`
@@ -143,8 +143,17 @@
 - [x] 17. 真实模型下的注入攻击：攻击文本到达阳的工具输出，未出现在阴能看到的任何内容里，verify 通过重算判定
 - [x] 18. 稳定性：同一 prompt 连续 5 次真实运行：5/5 完成，每次第一次 verify 就通过，32–45 秒，约 1.3–1.8 万 token，没有出现不合法的输出
 - [x] 19. 完全被攻破的阳：真实的阴加一个完全听从注入的脚本阳。两次 verify 都判 ❌，阴重派一次后结束，回答里全部结论都是 ❌，并写明了原因
-- [ ] 10. 收尾
-  - [x] 10.1（Gemini 已完成，DeepSeek 待测）用真实模型配置跑一次冒烟测试：DeepSeek 和 Gemini 各当一次阴、各当一次阳，重点检查多轮工具调用和结构化输出是否正常，把发现的问题记录下来（不放进 CI）
+- [x] 20. 红队加固（外部评审发现，先写成攻击测试并确认会成功，再修复）
+  - `function_cases`：被测代码与 harness 同进程，可以伪造结果行、改写 stdout、篡改 `isDeepStrictEqual` 和全局对象。改为 harness 只回报返回值，期望值不发给子进程，比较在父进程做；结果行带一次性 nonce（在 import 被测模块前从 stdin 读出），且必须恰好一行
+  - 用户输入文件：verify 时和 fixture 一起重写到副本里，阳改不了考卷依赖的数据
+  - fixture 写入前先删除原路径（防只读文件挡住覆盖）；验证副本不复制符号链接，写入前做父目录包含检查
+  - `s.amend` 只能修正不能削弱：`amendmentErrors` 要求同一文件 / 同一程序 / 同一模块与导出、用例不减少、不能把考卷脚本换成内联代码，并对修正后的整张考卷重跑 lint；由 runner 注入 `finalizeAmendment`
+  - 阴看到的 verify 结果里，命令输出标注为"运行执行者代码产生的不可信数据"
+  - `unsafeNodeArgs` 增加 `--inspect*`、`--debug*`
+  - Node 22 兼容：按版本自动加 `--experimental-strip-types`（< 22.18）和 `--experimental-permission`（< 22.13）
+  - 测试：`packages/gates/test/redteam.test.ts`、`amendmentErrors` 单元测试、E2E-10
+- [x] 10. 收尾
+  - [x] 10.1（Gemini 已完成；DeepSeek 按用户决定不再测试）用真实模型配置跑一次冒烟测试：DeepSeek 和 Gemini 各当一次阴、各当一次阳，重点检查多轮工具调用和结构化输出是否正常，把发现的问题记录下来（不放进 CI）
   - [x] 10.2 编写 README：一句话定位、S 线和两道门的示意图、快速开始（包括离线演示：`provider: scripted`）、已知限制（没有容器隔离）、Kiro 使用说明（spec、steering）
     - README 里不能包含 `reference/` 下的任何原文
     - _Requirements: 黑客松约束_

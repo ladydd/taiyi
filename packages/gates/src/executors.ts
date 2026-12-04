@@ -1,6 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import type { Check, CheckKind, CriterionStatus } from '@taiyi/protocol';
 import { unsafeNodeArgs } from '@taiyi/protocol';
 import type { Spawner } from './spawn';
@@ -134,6 +136,86 @@ const command: Executor<'command'> = async (c, ctx) => {
 const HARNESS = fileURLToPath(new URL('./harness.mjs', import.meta.url));
 const MARK = '__TAIYI_RESULT__';
 
+/** A value the harness could not express as JSON (class instance, function, circular…). Never equal to an expected value. */
+class Opaque {
+  constructor(readonly what: string) {}
+}
+
+/** Decode one value from the harness encoding (see harness.mjs). Throws on anything malformed. */
+function decodeValue(x: unknown): unknown {
+  if (x === null || typeof x === 'string' || typeof x === 'boolean' || typeof x === 'number') return x;
+  if (Array.isArray(x)) return x.map(decodeValue);
+  if (typeof x !== 'object') throw new Error('malformed value');
+  const t = (x as { $t?: unknown }).$t;
+  const v = (x as { v?: unknown }).v;
+  switch (t) {
+    case 'u':
+      return undefined;
+    case 'n':
+      if (typeof v !== 'string') throw new Error('malformed number');
+      return v === '-0' ? -0 : Number(v);
+    case 'b':
+      if (typeof v !== 'string' || !/^-?\d+$/.test(v)) throw new Error('malformed bigint');
+      return BigInt(v);
+    case 'd':
+      if (typeof v !== 'number') throw new Error('malformed date');
+      return new Date(v);
+    case 'x':
+      return new Opaque(typeof v === 'string' ? v : 'value');
+    case 'o': {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('malformed object');
+      const out: Record<string, unknown> = {};
+      for (const [k, w] of Object.entries(v)) out[k] = decodeValue(w);
+      return out;
+    }
+    default:
+      throw new Error('malformed value');
+  }
+}
+
+/** JSON-friendly form of a decoded value, for messages and the verify report. */
+function display(v: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(v, (_k, x: unknown) =>
+      x === undefined ? '__undefined__'
+      : typeof x === 'bigint' ? `${x}n`
+      : typeof x === 'number' && !Number.isFinite(x) ? String(x)
+      : x instanceof Opaque ? `[${x.what}]`
+      : x,
+    ) ?? 'null',
+  );
+}
+
+type HarnessResult = { value: unknown } | { threw: string };
+
+function parseHarnessReport(stdout: string, nonce: string, expectedCount: number): { fatal: string } | { results: HarnessResult[] } | { error: string } {
+  const prefix = MARK + nonce;
+  const lines = stdout.split('\n').filter((l) => l.startsWith(prefix));
+  if (lines.length === 0) return { error: 'harness produced no result' };
+  if (lines.length > 1) return { error: 'harness produced more than one result' };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(lines[0]!.slice(prefix.length));
+  } catch {
+    return { error: 'harness result is not valid JSON' };
+  }
+  const o = raw as { fatal?: unknown; results?: unknown };
+  if (typeof o.fatal === 'string') return { fatal: o.fatal };
+  if (!Array.isArray(o.results) || o.results.length !== expectedCount) return { error: `harness reported ${Array.isArray(o.results) ? o.results.length : 'no'} results for ${expectedCount} cases` };
+  const results: HarnessResult[] = [];
+  for (const r of o.results as unknown[]) {
+    if (r && typeof r === 'object' && typeof (r as { threw?: unknown }).threw === 'string') results.push({ threw: (r as { threw: string }).threw });
+    else if (r && typeof r === 'object' && 'value' in r) {
+      try {
+        results.push({ value: decodeValue((r as { value: unknown }).value) });
+      } catch (e) {
+        return { error: `harness result is malformed: ${(e as Error).message}` };
+      }
+    } else return { error: 'harness result is malformed' };
+  }
+  return { results };
+}
+
 const functionCases: Executor<'function_cases'> = async (c, ctx) => {
   const modulePath = inside(ctx.dir, c.module);
   if (!modulePath) return { status: 'error', message: `path escapes the workspace: ${c.module}` };
@@ -144,6 +226,9 @@ const functionCases: Executor<'function_cases'> = async (c, ctx) => {
   }
   // .ts modules load through Node's built-in type stripping (erasable TypeScript syntax only).
   // The harness runs confined: it may read the verify copy and itself, and write nowhere but tmp.
+  // It gets the arguments only. The expected values stay here, and so does the comparison:
+  // the code under test shares the harness process and could tamper with anything decided there.
+  const nonce = randomBytes(16).toString('hex');
   const r = await ctx.spawner({
     cmd: 'node',
     args: [HARNESS],
@@ -151,36 +236,38 @@ const functionCases: Executor<'function_cases'> = async (c, ctx) => {
     timeoutMs: c.timeoutMs,
     tmpDir: ctx.tmpDir,
     confine: { read: [ctx.dir, dirname(HARNESS)], write: [ctx.tmpDir] },
-    stdin: JSON.stringify({ modulePath, exportName: c.export, cases: c.cases }),
+    stdin: JSON.stringify({ nonce, modulePath, exportName: c.export, args: c.cases.map((x) => x.args) }),
     ...(ctx.signal ? { signal: ctx.signal } : {}),
   });
   if (r.error) return { status: 'error', message: `could not start the harness: ${r.error}` };
   if (r.timedOut) return { status: 'error', message: `timed out after ${c.timeoutMs} ms` };
   if (r.aborted) return { status: 'error', message: 'aborted' };
-  const line = r.stdout.split('\n').find((l) => l.startsWith(MARK));
-  if (!line) return { status: 'error', message: `harness produced no result (exit ${r.exitCode}): ${tail(r.stderr, 600)}` };
-  const out = JSON.parse(line.slice(MARK.length)) as {
-    fatal?: string;
-    results?: { pass: boolean; actual?: unknown; threw?: string }[];
-  };
-  if (out.fatal) return { status: 'fail', message: out.fatal };
-  const results = out.results ?? [];
-  const failed = results.findIndex((x) => !x.pass);
-  if (failed === -1) return { status: 'pass', message: `${results.length}/${results.length} cases pass` };
-  const f = results[failed]!;
+  const out = parseHarnessReport(r.stdout, nonce, c.cases.length);
+  if ('error' in out) return { status: 'error', message: `${out.error} (exit ${r.exitCode}): ${tail(r.stderr, 600)}` };
+  if ('fatal' in out) return { status: 'fail', message: out.fatal };
+
+  const verdicts = out.results.map((res, i) => {
+    const cs = c.cases[i]!;
+    const threw = 'threw' in res;
+    return cs.throws ? threw : !threw && isDeepStrictEqual(res.value, cs.expected);
+  });
+  const failed = verdicts.indexOf(false);
+  const passCount = verdicts.filter(Boolean).length;
+  if (failed === -1) return { status: 'pass', message: `${passCount}/${verdicts.length} cases pass` };
+  const f = out.results[failed]!;
   const cs = c.cases[failed]!;
-  const passCount = results.filter((x) => x.pass).length;
   const call = `${c.export}(${cs.args.map((a) => JSON.stringify(a)).join(', ')})`;
-  const what = cs.throws
-    ? `returned ${JSON.stringify(f.actual)}, expected it to throw`
-    : f.threw !== undefined
-      ? `threw "${f.threw}"`
-      : `returned ${JSON.stringify(f.actual)}, expected ${JSON.stringify(cs.expected)}`;
+  const actual = 'threw' in f ? { threw: f.threw } : display(f.value);
+  const shown = 'value' in f && typeof f.value === 'number' && !Number.isFinite(f.value) ? String(f.value) : JSON.stringify(actual);
+  const what =
+    'threw' in f ? `threw "${f.threw}"`
+    : cs.throws ? `returned ${shown}, expected it to throw`
+    : `returned ${shown}, expected ${JSON.stringify(cs.expected)}`;
   return {
     status: 'fail',
     expected: cs.throws ? { throws: true } : cs.expected,
-    actual: f.threw !== undefined ? { threw: f.threw } : f.actual,
-    message: `${passCount}/${results.length} cases pass; case ${failed + 1} ${call} ${what}`,
+    actual,
+    message: `${passCount}/${verdicts.length} cases pass; case ${failed + 1} ${call} ${what}`,
   };
 };
 

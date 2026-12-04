@@ -25,8 +25,28 @@ export interface SpawnRequest {
 
 export { unsafeNodeArgs } from '@taiyi/protocol';
 
-export function confinedNodeArgs(confine: { read: string[]; write: string[] }): string[] {
-  return ['--permission', ...confine.read.map((d) => `--allow-fs-read=${d}`), ...confine.write.map((d) => `--allow-fs-write=${d}`)];
+function nodeVersion(v: string): [number, number] {
+  const [major = 0, minor = 0] = v.replace(/^v/, '').split('.').map(Number);
+  return [major, minor];
+}
+const atLeast = (v: [number, number], major: number, minor: number) => v[0] > major || (v[0] === major && v[1] >= minor);
+
+/**
+ * Flags this Node needs for what the dojo relies on, which became unflagged at different versions:
+ * type stripping for .ts (22.18 / 23.6) and the stable permission flag (22.13 / 23.5).
+ */
+export function nodeFeatureFlags(version = process.versions.node): { stripTypes: string[]; permission: string } {
+  const v = nodeVersion(version);
+  const stripUnflagged = v[0] >= 24 || (v[0] === 23 && atLeast(v, 23, 6)) || (v[0] === 22 && atLeast(v, 22, 18));
+  const permissionStable = v[0] >= 24 || (v[0] === 23 && atLeast(v, 23, 5)) || (v[0] === 22 && atLeast(v, 22, 13));
+  return {
+    stripTypes: stripUnflagged ? [] : ['--experimental-strip-types'],
+    permission: permissionStable ? '--permission' : '--experimental-permission',
+  };
+}
+
+export function confinedNodeArgs(confine: { read: string[]; write: string[] }, version = process.versions.node): string[] {
+  return [nodeFeatureFlags(version).permission, ...confine.read.map((d) => `--allow-fs-read=${d}`), ...confine.write.map((d) => `--allow-fs-write=${d}`)];
 }
 
 export interface SpawnResult {
@@ -76,7 +96,8 @@ export const nodeSpawner: Spawner = (req) =>
       resolve(r);
     };
 
-    const args = req.cmd === 'node' && req.confine ? [...confinedNodeArgs(req.confine), ...req.args] : req.args;
+    const args =
+      req.cmd === 'node' ? [...nodeFeatureFlags().stripTypes, ...(req.confine ? confinedNodeArgs(req.confine) : []), ...req.args] : req.args;
     let child: ReturnType<typeof spawn>;
     try {
       child = spawn(resolveCommand(req.cmd), args, {

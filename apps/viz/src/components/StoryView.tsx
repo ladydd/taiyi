@@ -39,7 +39,7 @@ function whoLabel(b: Beat): string {
   return WHO[b.who].zh;
 }
 
-function Row({ b, i, current, onPick }: { b: Beat; i: number; current: boolean; onPick(i: number): void }) {
+function Row({ b, i, current, future, onPick }: { b: Beat; i: number; current: boolean; future: boolean; onPick(i: number): void }) {
   const l = lane(b);
   const card = (
     <button
@@ -54,7 +54,7 @@ function Row({ b, i, current, onPick }: { b: Beat; i: number; current: boolean; 
     </button>
   );
   return (
-    <div className={`row lane-${l} ${current ? 'current' : ''}`}>
+    <div className={`row lane-${l} ${current ? 'current' : ''} ${future ? 'future' : ''}`}>
       <div className="cell c-yin">{l === 'yin' && card}</div>
       <div className="cell c-hand">{l === 'hand' && card}</div>
       <div className="cell c-line">
@@ -246,7 +246,8 @@ export function StoryView({
     }
   }, [idx]);
 
-  const shown = beats.slice(0, idx + 1);
+  // A recording shows every step, the ones ahead dimmed; a live run only has what happened so far.
+  const shown = beats;
   const current = idx >= 0 ? beats[idx] : undefined;
 
   return (
@@ -275,7 +276,7 @@ export function StoryView({
         <div className="rail" ref={rail}>
           {shown.length === 0 && <div className="empty">等待开始 · waiting</div>}
           {shown.map((b, i) => (
-            <Row key={i} b={b} i={i} current={i === idx} onPick={pick} />
+            <Row key={i} b={b} i={i} current={i === idx} future={i > idx} onPick={pick} />
           ))}
         </div>
       </section>

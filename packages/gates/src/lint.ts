@@ -1,4 +1,4 @@
-import type { CriterionCheck, Strength, TaskBody } from '@taiyi/protocol';
+import type { Criterion, CriterionCheck, Strength, TaskBody } from '@taiyi/protocol';
 
 /*
  * Exam lint: deterministic, no LLM. Runs before a task is dispatched. Errors send the exam back to
@@ -35,6 +35,38 @@ export function strongest(list: readonly Strength[]): Strength {
 }
 
 const norm = (p: string) => p.replace(/\\/g, '/').replace(/^\.\//, '');
+
+const INLINE_CODE = ['-e', '--eval', '-p', '--print'];
+
+/**
+ * An upheld challenge may correct a criterion, never weaken it. The correction keeps what is being
+ * checked (same file, same program, same module and export), keeps at least as many cases, does not
+ * swap a fixture script for inline code, and the exam as a whole must still pass the lint.
+ * Returns errors; an empty list means the correction is acceptable.
+ */
+export function amendmentErrors(original: Criterion, corrected: Criterion, task: Pick<TaskBody, 'criteria' | 'fixtures'>): string[] {
+  const errors: string[] = [];
+  const a = original.check;
+  const b = corrected.check;
+  if (corrected.id !== original.id) errors.push(`the corrected criterion must keep id "${original.id}"`);
+  if (a.kind !== b.kind) return [...errors, `the corrected criterion must keep check kind "${a.kind}"`];
+  if ((a.kind === 'file_exists' || a.kind === 'file_matches' || a.kind === 'json_schema') && 'path' in b && norm(a.path) !== norm(b.path)) {
+    errors.push(`the corrected criterion must check the same file (${a.path})`);
+  }
+  if (a.kind === 'command' && b.kind === 'command') {
+    if (a.command !== b.command) errors.push(`the corrected criterion must run the same program (${a.command})`);
+    const inlineBefore = a.args.some((x) => INLINE_CODE.includes(x));
+    const inlineAfter = b.args.some((x) => INLINE_CODE.includes(x));
+    if (inlineAfter && !inlineBefore) errors.push('the correction may not replace the exam script with inline code (-e/--eval/-p/--print)');
+  }
+  if (a.kind === 'function_cases' && b.kind === 'function_cases') {
+    if (norm(a.module) !== norm(b.module) || a.export !== b.export) errors.push(`the corrected criterion must test the same function (${a.module}#${a.export})`);
+    if (b.cases.length < a.cases.length) errors.push(`the correction may fix cases but not drop them: ${a.cases.length} before, ${b.cases.length} after`);
+  }
+  const criteria = task.criteria.map((c) => (c.id === original.id ? corrected : c));
+  errors.push(...lintExam({ criteria, fixtures: task.fixtures }).errors);
+  return errors;
+}
 
 export function lintExam(task: Pick<TaskBody, 'criteria' | 'fixtures'>): LintResult {
   const errors: string[] = [];

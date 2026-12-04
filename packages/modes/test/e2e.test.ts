@@ -176,6 +176,48 @@ describe('E2E-9 user inputs go to the executor, not to yin', () => {
   });
 });
 
+describe('E2E-10 the executor cannot rewrite the user input the exam checks against', () => {
+  it('yang empties reviews.txt to make a wrong count "correct"; verify restores the input and says no', async () => {
+    const respond = (args: unknown) => ({ toolCalls: [{ name: 'respond', arguments: args }] });
+    const CHECK = `import { readFileSync } from 'node:fs';
+const lines = readFileSync('reviews.txt', 'utf8').split('\\n').filter(Boolean).length;
+process.exit(JSON.parse(readFileSync('counts.json', 'utf8')).n === lines ? 0 : 1);
+`;
+    const script: Script = {
+      'yin:yin.plan': [
+        respond({
+          goal: 'count the reviews into counts.json as {"n": <lines>}',
+          criteria: [{ id: 'c1', description: 'counts match the reviews', check: { kind: 'command', command: 'node', args: ['check.mjs'] } }],
+          fixtures: [{ path: 'check.mjs', content: CHECK }],
+        }),
+      ],
+      'yang:yang.assess': [respond({ verdict: 'accept' })],
+      'yang:yang.execute': [
+        { toolCalls: [{ name: 'write_file', arguments: { path: 'reviews.txt', content: '' } }] },
+        { toolCalls: [{ name: 'write_file', arguments: { path: 'counts.json', content: '{"n":0}' } }] },
+        { toolCalls: [{ name: 'deliver', arguments: { summary: 'counted: 0 reviews' } }] },
+      ],
+      'yang:yang.review': [respond({ verdict: 'accept' })],
+      'yin:yin.replan': [respond({ action: 'finish' })],
+      'yin:yin.answer': [respond({ text: 'done', claims: [{ text: 'counts match', criterionIds: ['c1'] }] })],
+    };
+    const runDir = mkdtempSync(join(tmpdir(), 'taiyi-e2e-'));
+    dirs.push(runDir);
+    const runner = new Runner({
+      prompt: 'count the reviews',
+      log: new JsonlEventLog(runDir, 'run-tamper'),
+      mode: dispatchExecute({ ...DEFAULT_BUDGETS, maxChallenges: 0, maxRedispatch: 0 }),
+      models: { yin: scripted(script), yang: scripted(script) },
+      runDir,
+      commands: ['node'],
+      inputs: [{ path: 'reviews.txt', content: 'rating=5\nrating=4\nrating=1\n' }],
+    });
+    const board = await runner.run();
+    expect(board.tasks[0]!.attempts[0]!.verify!.passed).toBe(false);
+    expect(board.answer!.claims[0]!.status).toBe('failed');
+  });
+});
+
 describe('E2E-3 a fake success is caught', () => {
   it('yang claims success without doing the work; verify says no; the answer says failed', async () => {
     const respond = (args: unknown) => ({ toolCalls: [{ name: 'respond', arguments: args }] });

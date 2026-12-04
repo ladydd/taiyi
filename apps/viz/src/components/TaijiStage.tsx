@@ -34,7 +34,7 @@ export function TaijiStage({ visible }: { visible: readonly TaiyiEvent[] }) {
 
   return (
     <div className="stage">
-      <svg viewBox="0 0 400 400" className="taiji" role="img" aria-label="taiji: yin, yang and the S-line protocol">
+      <svg viewBox="-16 -16 432 432" className="taiji" role="img" aria-label="taiji: yin, yang and the S-line protocol">
         <defs>
           <radialGradient id="yinGlow" cx="35%" cy="65%" r="70%">
             <stop offset="0%" stopColor="#2a1f45" />
@@ -90,9 +90,8 @@ export function TaijiStage({ visible }: { visible: readonly TaiyiEvent[] }) {
             </span>
           </div>
         )}
-        <div className="phase">
-          {phase.seat ? `${phase.zh} · ${phase.model ?? ''}` : last ? `${kindInfo(last.kind).zh} · ${kindInfo(last.kind).en}` : ''}
-        </div>
+        {/* the second line only adds something when a seat is at work: which one, on which model */}
+        <div className="phase">{phase.seat ? `${phase.zh} · ${phase.model ?? ''}` : ''}</div>
       </div>
     </div>
   );

@@ -14,9 +14,11 @@
   --bad: #f87171;
   --amber: #fbbf24;
   --radius: 12px;
+  --mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
   font-family: 'Inter', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
   color: var(--ink);
   background: var(--night);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -110,7 +112,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .decisions b { color: var(--yin-glow); }
 
 .yin-view .note { font-size: 12px; color: var(--ink-dim); margin: 0 0 8px; }
-.yin-view pre { white-space: pre-wrap; word-break: break-word; font-size: 11.5px; line-height: 1.45; background: #000000; border: 1px solid rgba(124, 92, 255, 0.35); border-radius: 8px; padding: 10px; color: #cfc8ea; }
+.yin-view pre { font-family: var(--mono); white-space: pre-wrap; word-break: break-word; font-size: 11.5px; line-height: 1.45; background: #000000; border: 1px solid rgba(124, 92, 255, 0.35); border-radius: 8px; padding: 10px; color: #cfc8ea; }
 .leak-check { font-size: 12.5px; background: rgba(74, 222, 128, 0.1); border: 1px solid rgba(74, 222, 128, 0.35); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
 .leak-check b { color: var(--ok); font-size: 15px; }
 
@@ -130,7 +132,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .tool-head .seq { color: var(--ink-faint); font-family: Consolas, monospace; }
 .tool-head .args { color: var(--ink-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .tool-head b { white-space: nowrap; }
-.output { margin: 0; padding: 6px 8px 8px; font-size: 11px; white-space: pre-wrap; word-break: break-word; color: #bfb8d6; max-height: 220px; overflow: auto; border-top: 1px solid #ffffff0c; }
+.output { font-family: var(--mono); margin: 0; padding: 6px 8px 8px; font-size: 11px; white-space: pre-wrap; word-break: break-word; color: #bfb8d6; max-height: 220px; overflow: auto; border-top: 1px solid #ffffff0c; }
 .output mark { background: rgba(248, 113, 113, 0.35); color: #fff; border-radius: 3px; padding: 0 2px; }
 .delivery { overflow-wrap: anywhere; font-size: 12.5px; padding: 6px 8px; border-radius: 8px; background: rgba(244, 239, 230, 0.08); color: var(--yang); }
 .tripwire { font-size: 12.5px; padding: 6px 8px; border-radius: 8px; background: rgba(251, 191, 36, 0.12); color: var(--amber); }
@@ -219,6 +221,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .view-switch button { background: none; border: 0; border-radius: 999px; padding: 5px 14px; font-size: 13px; color: var(--ink-dim); }
 .view-switch button small { font-size: 11px; margin-left: 3px; }
 .view-switch button.on { background: var(--night-3); color: var(--ink); box-shadow: 0 0 0 1px #ffffff22 inset; }
+@media (max-width: 700px) {
+  .subbar { flex-direction: column; align-items: stretch; }
+  .view-switch { align-self: flex-start; }
+}
+
+/* steps after the current one stay on the rail, dimmed, so you can jump ahead */
+.row.future { animation: none; }
+.row.future .beat-card { opacity: 0.22; filter: saturate(0.3); }
+.row.future .beat-card:hover { opacity: 0.6; }
+.row.future .cross, .row.future .blocked { opacity: 0.18; box-shadow: none; }
 
 /* ── story view ──────────────────────────────────────────── */
 /* the story fills exactly the window: header and blurb take what they need, the two columns get the rest */

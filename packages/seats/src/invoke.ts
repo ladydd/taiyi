@@ -40,6 +40,7 @@ import {
   normalizeWire,
   TaskBodyWire,
   YinDecisionWire,
+  type AmendCheck,
   type ExamCheck,
 } from './wire';
 
@@ -150,9 +151,9 @@ export function yinPlan(
 
 export function yinAdjudicate(
   env: SeatEnv,
-  input: { prompt: string; board: BoardView; task: TaskDispatch; challenge: ExamChallenge; criterion: Criterion },
+  input: { prompt: string; board: BoardView; task: TaskDispatch; challenge: ExamChallenge; criterion: Criterion; amendCheck?: AmendCheck },
 ): Promise<{ upheld: boolean; reason: string; criterion?: Criterion }> {
-  return structured(env, 'yin.adjudicate', yinAdjudicatePrompt(input), AmendmentWire, (w) => finalizeAmendment(w, input.criterion));
+  return structured(env, 'yin.adjudicate', yinAdjudicatePrompt(input), AmendmentWire, (w) => finalizeAmendment(w, input.criterion, input.amendCheck));
 }
 
 const RulingWire = z.object({ text: z.string().min(1).describe('Your final ruling') });

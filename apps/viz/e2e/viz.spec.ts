@@ -36,7 +36,9 @@ test.describe('recordings', () => {
     // the default view is the story, and it plays itself beat by beat
     await expect(page.locator('.view-switch .on')).toContainText('故事');
     await expect(page.locator('.sc-play')).toContainText('暂停');
-    await expect(page.locator('.rail .row')).not.toHaveCount(1, { timeout: 15_000 });
+    await expect.poll(async () => parseInt((await page.locator('.sc-count').textContent()) ?? '0'), { timeout: 15_000 }).toBeGreaterThan(1);
+    // steps ahead are on the rail too, dimmed
+    await expect(page.locator('.rail .row.future').first()).toBeVisible();
     expect(errors).toEqual([]);
   });
 

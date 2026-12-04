@@ -45,7 +45,7 @@ export const SeqPointer = z.number().int().positive();
  * (or preload code before it). Neither seat may pass them; both gates and seats enforce this.
  */
 const LOOSENING_NODE_ARG =
-  /^(--(allow-|permission|experimental-permission|no-permission|import|require|loader|experimental-loader|env-file|experimental-default-type|disable-warning=ExperimentalWarning)|-r)/;
+  /^(--(allow-|permission|experimental-permission|no-permission|import|require|loader|experimental-loader|env-file|experimental-default-type|disable-warning=ExperimentalWarning|inspect|debug)|-r)/;
 
 export function unsafeNodeArgs(args: readonly string[]): string[] {
   return args.filter((a) => LOOSENING_NODE_ARG.test(a));

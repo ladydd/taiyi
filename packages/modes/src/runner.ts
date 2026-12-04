@@ -14,7 +14,7 @@ import {
   type TaskDispatch,
 } from '@taiyi/protocol';
 import { projectBoard, type Board, type EventLog } from '@taiyi/dojo';
-import { lintExam, materializeFixtures, nodeSpawner, verify, type Spawner } from '@taiyi/gates';
+import { amendmentErrors, lintExam, materializeFixtures, nodeSpawner, verify, type Spawner } from '@taiyi/gates';
 import {
   assessTask,
   executeTask,
@@ -331,7 +331,9 @@ export class Runner<S> {
             const criterion = criteria.find((c) => c.id === challenge.criterionId);
             if (!criterion) throw new Error(`challenged criterion ${challenge.criterionId} is not in the exam`);
             const task = { ...this.dispatchOf(a.taskId, a.attempt), criteria };
-            const r = await yinAdjudicate(env, { prompt, board: this.board(), task, challenge, criterion });
+            // a correction may fix the exam, never weaken it: checked by the gates, not by yin's judgement
+            const amendCheck = (corrected: Criterion) => amendmentErrors(criterion, corrected, { criteria, fixtures: task.fixtures });
+            const r = await yinAdjudicate(env, { prompt, board: this.board(), task, challenge, criterion, amendCheck });
             this.emit({
               kind: 's.amend',
               actor: 'yin',
@@ -363,6 +365,7 @@ export class Runner<S> {
           tmpDir: this.tmpDir,
           criteria: this.effectiveCriteria(a.taskId),
           fixtures: task.fixtures,
+          inputs: this.o.inputs ?? [],
           commandAllowlist: this.o.commands,
           spawner: this.spawner,
           signal: this.controller.signal,

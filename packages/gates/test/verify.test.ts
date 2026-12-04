@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Criterion, type Fixture } from '@taiyi/protocol';
-import { verify } from '../src/index';
+import { nodeFeatureFlags, verify } from '../src/index';
 
 const dirs: string[] = [];
 function setup(files: Record<string, string> = {}) {
@@ -39,6 +39,17 @@ const cases = [
   { args: ['  多余  空格 '], expected: '多余-空格' },
   { args: ['A -- B'], expected: 'a-b' },
 ];
+
+describe('node feature flags', () => {
+  it('adds type stripping and the older permission flag only where this Node needs them', () => {
+    expect(nodeFeatureFlags('22.12.0')).toEqual({ stripTypes: ['--experimental-strip-types'], permission: '--experimental-permission' });
+    expect(nodeFeatureFlags('22.16.0')).toEqual({ stripTypes: ['--experimental-strip-types'], permission: '--permission' });
+    expect(nodeFeatureFlags('22.18.0')).toEqual({ stripTypes: [], permission: '--permission' });
+    expect(nodeFeatureFlags('23.5.0')).toEqual({ stripTypes: ['--experimental-strip-types'], permission: '--permission' });
+    expect(nodeFeatureFlags('24.0.0')).toEqual({ stripTypes: [], permission: '--permission' });
+    expect(nodeFeatureFlags('26.14.0')).toEqual({ stripTypes: [], permission: '--permission' });
+  });
+});
 
 describe('verify: file checks', () => {
   it('file_exists passes and fails on reality', async () => {
@@ -152,7 +163,7 @@ describe('verify: function_cases', () => {
     const lenient = `export function parse(s: string): number { return Number(s); }`;
     const bad = await run({ 'p.ts': lenient }, [crit('c1', { kind: 'function_cases', module: 'p.ts', export: 'parse', cases })]);
     expect(bad.results[0]!.status).toBe('fail');
-    expect(bad.results[0]!.message).toMatch(/case 2 parse\("x"\) returned null, expected it to throw/);
+    expect(bad.results[0]!.message).toMatch(/case 2 parse\("x"\) returned NaN, expected it to throw/);
   });
 
   it('fails cleanly on a missing export or a missing module', async () => {

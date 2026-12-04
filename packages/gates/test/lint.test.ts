@@ -1,9 +1,52 @@
 import { describe, expect, it } from 'vitest';
 import { Criterion, type Fixture } from '@taiyi/protocol';
-import { criterionStrength, lintExam, strongest } from '../src/index';
+import { amendmentErrors, criterionStrength, lintExam, strongest } from '../src/index';
 
 const c = (id: string, check: unknown) => Criterion.parse({ id, description: id, check });
 const lint = (criteria: Criterion[], fixtures: Fixture[] = []) => lintExam({ criteria, fixtures });
+
+describe('amendmentErrors: an upheld challenge may correct the exam, never weaken it', () => {
+  const cases = [
+    { args: ['a'], expected: 'a' },
+    { args: ['B'], expected: 'b' },
+    { args: ['Crème'], expected: 'creme' },
+  ];
+  const fc = c('c2', { kind: 'function_cases', module: 'src/slugify.ts', export: 'slugify', cases });
+  const script = c('c3', { kind: 'command', command: 'node', args: ['check.mjs'] });
+  const fixtures: Fixture[] = [{ path: 'check.mjs', content: 'process.exit(1)' }];
+  const task = { criteria: [fc, script], fixtures };
+
+  it('fixing one expected value is fine', () => {
+    const fixed = c('c2', { kind: 'function_cases', module: 'src/slugify.ts', export: 'slugify', cases: [cases[0], cases[1], { args: ['Crème'], expected: 'crème' }] });
+    expect(amendmentErrors(fc, fixed, task)).toEqual([]);
+  });
+
+  it('dropping cases is refused', () => {
+    const fewer = c('c2', { kind: 'function_cases', module: 'src/slugify.ts', export: 'slugify', cases: [cases[0]] });
+    expect(amendmentErrors(fc, fewer, task).join(' ')).toMatch(/not drop them: 3 before, 1 after/);
+  });
+
+  it('pointing the cases at another module or export is refused', () => {
+    const other = c('c2', { kind: 'function_cases', module: 'src/fake.ts', export: 'slugify', cases });
+    expect(amendmentErrors(fc, other, task).join(' ')).toMatch(/same function/);
+  });
+
+  it('replacing the exam script with inline code that always exits 0 is refused', () => {
+    const noop = c('c3', { kind: 'command', command: 'node', args: ['-e', 'process.exit(0)'] });
+    expect(amendmentErrors(script, noop, task).join(' ')).toMatch(/inline code/);
+  });
+
+  it('running a script the executor wrote instead of the fixture is refused (the lint applies)', () => {
+    const theirs = c('c3', { kind: 'command', command: 'node', args: ['src/my-check.mjs'] });
+    expect(amendmentErrors(script, theirs, task).join(' ')).toMatch(/not a fixture/);
+  });
+
+  it('checking a different file is refused', () => {
+    const before = c('c1', { kind: 'file_matches', path: 'out.txt', pattern: 'ok' });
+    const after = c('c1', { kind: 'file_matches', path: 'other.txt', pattern: 'ok' });
+    expect(amendmentErrors(before, after, { criteria: [before, fc], fixtures }).join(' ')).toMatch(/same file/);
+  });
+});
 
 describe('lintExam', () => {
   it('rejects an exam with nothing verifiable', () => {

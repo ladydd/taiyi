@@ -164,9 +164,13 @@ export const AmendmentWire = z.object({
 export type AmendmentWire = z.infer<typeof AmendmentWire>;
 
 /** Accepts the wire shape or the plain protocol shape of the corrected criterion. */
+/** A deterministic check of a corrected criterion, injected by the caller (the runner passes the gates' rules). Returns errors. */
+export type AmendCheck = (corrected: Criterion) => string[];
+
 export function finalizeAmendment(
   w: { upheld: boolean; reason: string; criterion?: unknown },
   original: Criterion,
+  amendCheck?: AmendCheck,
 ): { upheld: boolean; reason: string; criterion?: Criterion } {
   if (!w.upheld) return { upheld: false, reason: w.reason };
   if (!w.criterion) throw zodErrors(['an upheld challenge needs the corrected criterion'], ['criterion']);
@@ -179,6 +183,8 @@ export function finalizeAmendment(
   if (criteria[0]!.check.kind !== original.check.kind) {
     throw zodErrors([`the corrected criterion must keep check kind "${original.check.kind}"`], ['criterion', 'check', 'kind']);
   }
+  const errors = amendCheck?.(criteria[0]!) ?? [];
+  if (errors.length) throw zodErrors(errors.map((e) => `correction rejected: ${e}`), ['criterion']);
   return { upheld: true, reason: w.reason, criterion: criteria[0]! };
 }
 

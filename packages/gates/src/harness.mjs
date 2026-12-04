@@ -1,50 +1,95 @@
-// function_cases harness. Runs in a child process (with tsx loaded so .ts modules import).
-// Input on stdin: { modulePath, exportName, cases: [{ args, expected }] }
-// Output: one line "__TAIYI_RESULT__<json>" on stdout. Anything else the module prints is ignored.
+// function_cases harness. Runs in a confined child process; .ts modules load through Node's type stripping.
+//
+// The module under test runs in this same process and can tamper with anything here once it is
+// imported, so this harness decides nothing. It only calls the function and reports what came back;
+// the parent process compares with the expected values, which are never sent here.
+// The report line carries a one-time nonce read from stdin before the module is imported. stdin is
+// consumed by then, so the module cannot learn the nonce and print a result line of its own.
+//
+// Input on stdin:  { nonce, modulePath, exportName, args: unknown[][] }
+// Output on stdout: one line "__TAIYI_RESULT__<nonce><json>"; json = { results: [{ value } | { threw }] } or { fatal }.
 import { pathToFileURL } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
 
+// Bound before the module is imported, so later patches of these globals do not reach the report.
+const stringify = JSON.stringify;
+const parse = JSON.parse;
+const write = process.stdout.write.bind(process.stdout);
+const isArray = Array.isArray;
+const getProto = Object.getPrototypeOf;
+const ObjectProto = Object.prototype;
+const ownKeys = Object.keys;
+const DateCtor = Date;
 const MARK = '__TAIYI_RESULT__';
 
-function safe(v) {
-  try {
-    return JSON.parse(JSON.stringify(v, (_k, x) => (x === undefined ? '__undefined__' : typeof x === 'bigint' ? `${x}n` : x)));
-  } catch {
-    return String(v);
+/**
+ * Encode a return value as JSON without losing what deep equality cares about: undefined, NaN,
+ * -0, bigint, Date, and objects that are not plain (class instances, null prototype, functions).
+ * Plain objects are wrapped so a key named "$t" can never be mistaken for a tag.
+ */
+function enc(v, seen) {
+  if (v === undefined) return { $t: 'u' };
+  if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
+  if (typeof v === 'number') return v !== v || v === Infinity || v === -Infinity || (v === 0 && 1 / v < 0) ? { $t: 'n', v: v === 0 ? '-0' : String(v) } : v;
+  if (typeof v === 'bigint') return { $t: 'b', v: String(v) };
+  if (typeof v !== 'object') return { $t: 'x', v: typeof v };
+  if (seen.includes(v)) return { $t: 'x', v: 'circular' };
+  const next = [...seen, v];
+  if (isArray(v)) {
+    const out = [];
+    for (let i = 0; i < v.length; i++) out[i] = enc(v[i], next);
+    return out;
   }
+  if (v instanceof DateCtor) return { $t: 'd', v: v.getTime() };
+  if (getProto(v) !== ObjectProto) return { $t: 'x', v: v.constructor && typeof v.constructor.name === 'string' ? v.constructor.name : 'object' };
+  const o = {};
+  for (const k of ownKeys(v)) o[k] = enc(v[k], next);
+  return { $t: 'o', v: o };
+}
+
+function message(e) {
+  try {
+    return e instanceof Error ? String(e.message) : String(e);
+  } catch {
+    return 'an unprintable error';
+  }
+}
+
+let nonce = '';
+function report(out) {
+  let json;
+  try {
+    json = stringify(out);
+  } catch (e) {
+    json = stringify({ fatal: `could not encode the results: ${message(e)}` });
+  }
+  write(`\n${MARK}${nonce}${json}\n`);
 }
 
 async function main() {
   let raw = '';
   for await (const chunk of process.stdin) raw += chunk;
-  const { modulePath, exportName, cases } = JSON.parse(raw);
+  const input = parse(raw);
+  nonce = input.nonce;
   let mod;
   try {
-    mod = await import(pathToFileURL(modulePath).href);
+    mod = await import(pathToFileURL(input.modulePath).href);
   } catch (e) {
-    return { fatal: `could not import module: ${e instanceof Error ? e.message : String(e)}` };
+    return { fatal: `could not import module: ${message(e)}` };
   }
-  const fn = mod[exportName];
+  const fn = mod[input.exportName];
   if (typeof fn !== 'function') {
-    return { fatal: `export "${exportName}" is not a function (found ${typeof fn}); exports: ${Object.keys(mod).join(', ') || '(none)'}` };
+    return { fatal: `export "${input.exportName}" is not a function (found ${typeof fn}); exports: ${ownKeys(mod).join(', ') || '(none)'}` };
   }
   const results = [];
-  for (const c of cases) {
+  const all = input.args;
+  for (let i = 0; i < all.length; i++) {
     try {
-      const actual = await fn(...c.args);
-      // a case that expects a throw fails when the call returns normally
-      results.push({ pass: c.throws ? false : isDeepStrictEqual(actual, c.expected), actual: safe(actual) });
+      results[i] = { value: enc(await fn(...all[i]), []) };
     } catch (e) {
-      results.push({ pass: c.throws === true, threw: e instanceof Error ? e.message : String(e) });
+      results[i] = { threw: message(e) };
     }
   }
   return { results };
 }
 
-main()
-  .then((out) => {
-    process.stdout.write(`\n${MARK}${JSON.stringify(out)}\n`);
-  })
-  .catch((e) => {
-    process.stdout.write(`\n${MARK}${JSON.stringify({ fatal: String(e) })}\n`);
-  });
+main().then(report, (e) => report({ fatal: message(e) }));
