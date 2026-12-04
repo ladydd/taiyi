@@ -5,7 +5,10 @@
   "description": "Taiyi (太一): a protocol-first yin-yang agent runtime. Agents that don't grade their own homework.",
   "license": "MIT",
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p apps/viz/tsconfig.json",
+    "viz": "pnpm --filter @taiyi/viz dev",
+    "viz:build": "pnpm --filter @taiyi/viz build",
+    "viz:recordings": "tsx apps/viz/scripts/export-recordings.mjs",
     "test": "vitest run",
     "taiyi": "tsx packages/server/src/cli.ts",
     "demo": "tsx packages/server/src/cli.ts demo",
